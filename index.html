@@ -1,0 +1,1569 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>無心・組み立て作業シミュレーター</title>
+  <style>
+    /* =========================================
+       カラー変数・テーマ設定（ダーク・インダストリアル）
+       ========================================= */
+    :root {
+      --bg-base: #0f1419;
+      --bg-panel: #182028;
+      --bg-elevated: #222d38;
+      --border-subtle: #2c3a47;
+      --text-main: #e2e8f0;
+      --text-muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --success: #34d399;
+      --danger: #f87171;
+      --conveyor-bg: #131920;
+      --conveyor-stripe: #1a222b;
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      touch-action: manipulation;
+    }
+
+    /* =========================================
+       全体レイアウト
+       ========================================= */
+    .app-container {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 16px 16px;
+      gap: 10px;
+    }
+
+    /* =========================================
+       ヘッダー・ステータスバー
+       ========================================= */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      flex-shrink: 0;
+    }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .counter-box {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .counter-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+    }
+
+    .counter-value {
+      font-size: 24px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      line-height: 1;
+      transition: transform 0.15s var(--ease-spring), color 0.4s ease;
+    }
+
+    .counter-value.bump {
+      transform: scale(1.22);
+    }
+
+    .theme-badge {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-glow);
+      font-weight: 600;
+      transition: all 0.4s ease;
+    }
+
+    /* 連続リズム表示 */
+    .rhythm-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-left: 12px;
+      border-left: 1px solid var(--border-subtle);
+    }
+
+    .rhythm-dots {
+      display: flex;
+      gap: 4px;
+    }
+
+    .rhythm-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      transition: all 0.2s ease;
+    }
+
+    .rhythm-dot.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+
+    .rhythm-text {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 48px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 36px;
+      padding: 0 10px;
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .icon-btn:hover {
+      background: #2b3846;
+      border-color: #3d5063;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    .icon-btn.muted {
+      color: var(--text-muted);
+      opacity: 0.75;
+    }
+
+    .icon-btn.confirm-reset {
+      background: rgba(248, 113, 113, 0.18);
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    /* =========================================
+       コントロールバー（モード切替・おまかせトグル）
+       ========================================= */
+    .controls-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .mode-tabs {
+      display: flex;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 4px;
+      gap: 4px;
+      flex: 1;
+      min-width: 240px;
+    }
+
+    .mode-tab {
+      flex: 1;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .mode-tab:hover {
+      color: var(--text-main);
+    }
+
+    .mode-tab.active {
+      background: var(--bg-elevated);
+      color: var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+
+    /* どこでもタップ切替トグル */
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 6px 12px;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--text-muted);
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .toggle-pill.active {
+      border-color: var(--accent-glow);
+      color: var(--text-main);
+    }
+
+    .toggle-switch {
+      width: 34px;
+      height: 18px;
+      background: var(--bg-elevated);
+      border-radius: 999px;
+      position: relative;
+      transition: background 0.2s ease;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: transform 0.2s var(--ease-spring), background 0.2s ease;
+    }
+
+    .toggle-pill.active .toggle-switch {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .toggle-pill.active .toggle-switch::after {
+      transform: translateX(16px);
+      background: var(--accent);
+    }
+
+    /* =========================================
+       メイン作業台（ベルトコンベア）
+       ========================================= */
+    .workbench {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--conveyor-bg);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55);
+      transition: transform 0.08s ease;
+    }
+
+    /* 作業台のわずかな反動 */
+    .workbench.recoil {
+      transform: scale(0.992);
+    }
+
+    /* コンベアの溝・ライン */
+    .conveyor-track {
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        90deg,
+        transparent 0px,
+        transparent 44px,
+        var(--conveyor-stripe) 44px,
+        var(--conveyor-stripe) 48px
+      );
+      background-size: 48px 100%;
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    .conveyor-track.moving {
+      animation: beltMove 0.36s var(--ease-out-expo);
+    }
+
+    @keyframes beltMove {
+      from { background-position: 0 0; }
+      to { background-position: 192px 0; }
+    }
+
+    /* コンベアの上下レール */
+    .conveyor-rail {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 14px;
+      background: linear-gradient(180deg, #24303c, #171f27);
+      border-top: 1px solid #334354;
+      border-bottom: 1px solid #0d1217;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .conveyor-rail.top { top: 18px; }
+    .conveyor-rail.bottom { bottom: 18px; }
+
+    /* マイルストーン祝福インラインバナー（操作を邪魔しない） */
+    .milestone-banner {
+      position: absolute;
+      top: 42px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: rgba(24, 32, 40, 0.92);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      box-shadow: 0 4px 20px var(--accent-glow);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 20;
+      transition: opacity 0.3s ease, transform 0.35s var(--ease-spring);
+      white-space: nowrap;
+    }
+
+    .milestone-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ワークピース配置ステージ */
+    .stage {
+      position: relative;
+      width: min(340px, 84vw);
+      height: min(340px, 84vw);
+      max-height: 58vh;
+      max-width: 58vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+    }
+
+    .workpiece-wrapper {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform, opacity;
+    }
+
+    .workpiece-wrapper.enter {
+      animation: slideInLeft 0.32s var(--ease-out-expo) forwards;
+    }
+
+    .workpiece-wrapper.exit {
+      animation: slideOutRight 0.3s cubic-bezier(0.55, 0, 0.85, 0.35) forwards;
+    }
+
+    @keyframes slideInLeft {
+      0% { transform: translateX(-115%) scale(0.96); opacity: 0; }
+      100% { transform: translateX(0) scale(1); opacity: 1; }
+    }
+
+    @keyframes slideOutRight {
+      0% { transform: translateX(0) scale(1); opacity: 1; }
+      100% { transform: translateX(120%) scale(0.96); opacity: 0; }
+    }
+
+    .workpiece-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.55));
+    }
+
+    /* SVGパーツ共通のマイクロアニメーション */
+    .part-snap {
+      transition: transform 0.24s var(--ease-spring), opacity 0.18s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .part-hidden {
+      opacity: 0;
+      transform: translateY(-22px) scale(0.86);
+      pointer-events: none;
+    }
+
+    .part-placed {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    /* タップ対象ハイライト */
+    .target-zone {
+      cursor: pointer;
+    }
+
+    .target-highlight {
+      fill: var(--accent-soft);
+      stroke: var(--accent);
+      stroke-width: 2.5;
+      stroke-dasharray: 6 4;
+      animation: pulseHighlight 1.4s ease-in-out infinite;
+      cursor: pointer;
+      transition: fill 0.15s ease;
+    }
+
+    .target-highlight:hover {
+      fill: rgba(56, 189, 248, 0.25);
+    }
+
+    @keyframes pulseHighlight {
+      0%, 100% { opacity: 0.55; stroke-dashoffset: 0; }
+      50% { opacity: 1; stroke-dashoffset: 10; }
+    }
+
+    /* ネジのアニメーション */
+    .screw-group {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 0.28s var(--ease-spring);
+      cursor: pointer;
+    }
+
+    .screw-group.loose {
+      transform: scale(1.16) rotate(0deg);
+    }
+
+    .screw-group.tight {
+      transform: scale(0.92) rotate(225deg);
+      cursor: default;
+    }
+
+    /* ダンボールのフラップ */
+    .box-flap {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 0.26s var(--ease-spring), opacity 0.2s ease;
+    }
+
+    /* テープの貼り付け */
+    .box-tape {
+      transform-box: fill-box;
+      transform-origin: left center;
+      transition: transform 0.24s var(--ease-out-expo), opacity 0.12s ease;
+    }
+
+    .box-tape.hidden {
+      transform: scaleX(0);
+      opacity: 0;
+    }
+
+    .box-tape.applied {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+
+    /* スタンプ */
+    .box-stamp {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 0.2s var(--ease-spring), opacity 0.12s ease;
+    }
+
+    .box-stamp.hidden {
+      transform: scale(1.7) rotate(-14deg);
+      opacity: 0;
+    }
+
+    .box-stamp.stamped {
+      transform: scale(1) rotate(-8deg);
+      opacity: 1;
+    }
+
+    /* =========================================
+       エフェクトレイヤー（光リング・パーティクル）
+       ========================================= */
+    .fx-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 15;
+    }
+
+    .fx-ring {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      margin-left: -12px;
+      margin-top: -12px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      animation: ringExpand 0.42s var(--ease-out-expo) forwards;
+    }
+
+    @keyframes ringExpand {
+      0% { transform: scale(0.4); opacity: 0.95; border-width: 3px; }
+      100% { transform: scale(3.4); opacity: 0; border-width: 1px; }
+    }
+
+    .fx-particle {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      margin-left: -3px;
+      margin-top: -3px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: particleFly 0.48s var(--ease-out-expo) forwards;
+    }
+
+    @keyframes particleFly {
+      0% { transform: translate(0, 0) scale(1); opacity: 1; }
+      100% { transform: translate(var(--tx), var(--ty)) scale(0.1); opacity: 0; }
+    }
+
+    /* =========================================
+       フッターガイド（ステップ表示）
+       ========================================= */
+    .footer-guide {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      flex-shrink: 0;
+      gap: 10px;
+    }
+
+    .step-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .step-dots {
+      display: flex;
+      gap: 5px;
+    }
+
+    .step-dot {
+      width: 18px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      transition: background 0.2s ease, width 0.2s ease;
+    }
+
+    .step-dot.done {
+      background: var(--success);
+    }
+
+    .step-dot.current {
+      background: var(--accent);
+      width: 26px;
+    }
+
+    .step-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .key-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-family: monospace;
+      font-size: 11px;
+      color: var(--text-main);
+    }
+
+    /* スマホ向け微調整 */
+    @media (max-width: 600px) {
+      .app-container {
+        padding: 8px 10px 12px;
+        gap: 8px;
+      }
+      .header {
+        padding: 8px 10px;
+      }
+      .rhythm-box {
+        display: none;
+      }
+      .mode-tab {
+        font-size: 12px;
+        padding: 7px 6px;
+      }
+      .key-hint {
+        display: none;
+      }
+      .toggle-pill {
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- ヘッダー：完成数・リズム・ミュート・リセット -->
+    <header class="header">
+      <div class="status-group">
+        <div class="counter-box">
+          <span class="counter-label">完成数</span>
+          <span class="counter-value" id="totalCount">0</span>
+        </div>
+        <span class="theme-badge" id="themeBadge">シアン</span>
+        <div class="rhythm-box" title="一定ペースで作業すると点灯します">
+          <div class="rhythm-dots" id="rhythmDots">
+            <span class="rhythm-dot"></span>
+            <span class="rhythm-dot"></span>
+            <span class="rhythm-dot"></span>
+            <span class="rhythm-dot"></span>
+            <span class="rhythm-dot"></span>
+          </div>
+          <span class="rhythm-text" id="rhythmText">待機中</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="muteBtn" aria-label="音声のオンオフ">
+          <span id="muteIcon">🔊</span>
+          <span id="muteLabel">音あり</span>
+        </button>
+        <button type="button" class="icon-btn" id="resetBtn" aria-label="カウントをリセット">
+          <span id="resetLabel">リセット</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- コントロール：モード切替・どこでもタップ -->
+    <div class="controls-bar">
+      <div class="mode-tabs" role="tablist">
+        <button type="button" class="mode-tab active" data-mode="unit" role="tab">ユニット組立</button>
+        <button type="button" class="mode-tab" data-mode="screw" role="tab">ネジ締め</button>
+        <button type="button" class="mode-tab" data-mode="box" role="tab">箱詰め</button>
+      </div>
+
+      <button type="button" class="toggle-pill active" id="tapAnywhereToggle" aria-pressed="true">
+        <span>どこでもタップ / おまかせ</span>
+        <span class="toggle-switch"></span>
+      </button>
+    </div>
+
+    <!-- メイン作業エリア（ベルトコンベア） -->
+    <main class="workbench" id="workbench">
+      <div class="conveyor-track" id="conveyorTrack"></div>
+      <div class="conveyor-rail top"></div>
+      <div class="conveyor-rail bottom"></div>
+
+      <!-- マイルストーン祝福バナー -->
+      <div class="milestone-banner" id="milestoneBanner"></div>
+
+      <!-- ワークピース表示領域 -->
+      <div class="stage" id="stage">
+        <div class="workpiece-wrapper enter" id="workpieceWrapper"></div>
+      </div>
+
+      <!-- パーティクル＆光リング用レイヤー -->
+      <div class="fx-layer" id="fxLayer"></div>
+    </main>
+
+    <!-- フッター：現在の工程ガイド -->
+    <footer class="footer-guide">
+      <div class="step-info">
+        <div class="step-dots" id="stepDots"></div>
+        <span class="step-label" id="stepLabel">基板をセット</span>
+      </div>
+      <div class="key-hint">
+        <span class="kbd">Space</span> / <span class="kbd">Enter</span> でも作業できます
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    /**
+     * 無心・組み立て作業シミュレーター
+     * 外部ライブラリ不要・単一HTML完結
+     */
+    (function () {
+      'use strict';
+
+      /* =========================================
+         1. Web Audio API 効果音エンジン
+         ========================================= */
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.muted = false;
+        }
+
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              this.ctx = new AudioCtx();
+            }
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        }
+
+        // わずかなピッチの揺らぎ（耳障り防止）
+        jitter(base, range = 0.06) {
+          return base * (1 + (Math.random() * 2 - 1) * range);
+        }
+
+        // パーツがハマる「カチッ」「パチッ」
+        playSnap(stepIndex = 0) {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const baseFreq = 520 + stepIndex * 90;
+
+          // 短いクリック音（三角波＋ピッチドロップ）
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(this.jitter(baseFreq * 1.4), now);
+          osc.frequency.exponentialRampToValueAtTime(this.jitter(baseFreq * 0.55), now + 0.045);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.22, now + 0.005);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.06);
+
+          // プラスチック風の微細な高音クリック
+          const hiOsc = this.ctx.createOscillator();
+          const hiGain = this.ctx.createGain();
+          hiOsc.type = 'sine';
+          hiOsc.frequency.setValueAtTime(this.jitter(1900 + stepIndex * 180), now);
+          hiGain.gain.setValueAtTime(0.09, now);
+          hiGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+
+          hiOsc.connect(hiGain);
+          hiGain.connect(this.ctx.destination);
+          hiOsc.start(now);
+          hiOsc.stop(now + 0.025);
+        }
+
+        // ネジを締める「キュッ」
+        playScrew(count = 0) {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = 'sine';
+          const startFreq = this.jitter(360 + count * 45);
+          osc.frequency.setValueAtTime(startFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(startFreq * 2.1, now + 0.075);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.18, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.095);
+        }
+
+        // ダンボールを閉じる「パタン」
+        playBoxFold() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(this.jitter(190), now);
+          osc.frequency.exponentialRampToValueAtTime(75, now + 0.08);
+
+          gain.gain.setValueAtTime(0.24, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.095);
+        }
+
+        // テープを貼る「スーッ」
+        playTape() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const bufferSize = Math.floor(this.ctx.sampleRate * 0.11);
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * 0.6;
+          }
+
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1600, now);
+          filter.frequency.linearRampToValueAtTime(2800, now + 0.11);
+          filter.Q.value = 1.8;
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          noise.start(now);
+        }
+
+        // スタンプの「ポンッ！」
+        playStamp() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(this.jitter(260), now);
+          osc.frequency.exponentialRampToValueAtTime(88, now + 0.085);
+
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        }
+
+        // 出荷時の控えめで心地よい「ポロン／ピコン」
+        playComplete() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const notes = [587.33, 880.0]; // D5 -> A5
+
+          notes.forEach((freq, idx) => {
+            const t = now + idx * 0.065;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(this.jitter(freq, 0.015), t);
+
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.13, t + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.24);
+          });
+        }
+      }
+
+      /* =========================================
+         2. カラーテーマ・マイルストーン定義
+         ========================================= */
+      const COLOR_THEMES = [
+        { name: 'シアン', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.35)', soft: 'rgba(56, 189, 248, 0.14)' },
+        { name: 'エメラルド', accent: '#34d399', glow: 'rgba(52, 211, 153, 0.35)', soft: 'rgba(52, 211, 153, 0.14)' },
+        { name: 'アンバー', accent: '#fbbf24', glow: 'rgba(251, 191, 36, 0.35)', soft: 'rgba(251, 191, 36, 0.14)' },
+        { name: 'バイオレット', accent: '#a78bfa', glow: 'rgba(167, 139, 250, 0.35)', soft: 'rgba(167, 139, 250, 0.14)' },
+        { name: 'ローズ', accent: '#fb7185', glow: 'rgba(251, 113, 133, 0.35)', soft: 'rgba(251, 113, 133, 0.14)' }
+      ];
+
+      const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 500, 1000];
+
+      /* =========================================
+         3. アプリケーション状態管理
+         ========================================= */
+      const STORAGE_KEY = 'mushin_assembly_state_v1';
+
+      const state = {
+        mode: 'unit', // 'unit' | 'screw' | 'box'
+        totalCount: 0,
+        tapAnywhere: true,
+        muted: false,
+        step: 0,
+        screws: [false, false, false, false],
+        isShipping: false,
+        shipTimer: null,
+        lastActionTime: 0,
+        rhythmStreak: 0,
+        rhythmDecayTimer: null,
+        resetConfirmTimer: null,
+        resetConfirming: false
+      };
+
+      const sound = new SoundEngine();
+
+      // DOM要素の取得
+      const elTotalCount = document.getElementById('totalCount');
+      const elThemeBadge = document.getElementById('themeBadge');
+      const elRhythmDots = document.getElementById('rhythmDots');
+      const elRhythmText = document.getElementById('rhythmText');
+      const elMuteBtn = document.getElementById('muteBtn');
+      const elMuteIcon = document.getElementById('muteIcon');
+      const elMuteLabel = document.getElementById('muteLabel');
+      const elResetBtn = document.getElementById('resetBtn');
+      const elResetLabel = document.getElementById('resetLabel');
+      const elModeTabs = document.querySelectorAll('.mode-tab');
+      const elTapAnywhereToggle = document.getElementById('tapAnywhereToggle');
+      const elWorkbench = document.getElementById('workbench');
+      const elConveyorTrack = document.getElementById('conveyorTrack');
+      const elWorkpieceWrapper = document.getElementById('workpieceWrapper');
+      const elFxLayer = document.getElementById('fxLayer');
+      const elMilestoneBanner = document.getElementById('milestoneBanner');
+      const elStepDots = document.getElementById('stepDots');
+      const elStepLabel = document.getElementById('stepLabel');
+
+      /* =========================================
+         4. 保存・復元・テーマ適用
+         ========================================= */
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            if (typeof saved.totalCount === 'number' && saved.totalCount >= 0) {
+              state.totalCount = saved.totalCount;
+            }
+            if (['unit', 'screw', 'box'].includes(saved.mode)) {
+              state.mode = saved.mode;
+            }
+            if (typeof saved.tapAnywhere === 'boolean') {
+              state.tapAnywhere = saved.tapAnywhere;
+            }
+            if (typeof saved.muted === 'boolean') {
+              state.muted = saved.muted;
+              sound.muted = saved.muted;
+            }
+          }
+        } catch (e) {
+          // localStorage利用不可時は無視
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            totalCount: state.totalCount,
+            mode: state.mode,
+            tapAnywhere: state.tapAnywhere,
+            muted: state.muted
+          }));
+        } catch (e) {
+          // 無視
+        }
+      }
+
+      function getThemeIndex(count) {
+        if (count < 10) return 0;
+        if (count < 25) return 1;
+        if (count < 50) return 2;
+        if (count < 100) return 3;
+        return (4 + Math.floor((count - 100) / 25)) % COLOR_THEMES.length;
+      }
+
+      function applyTheme() {
+        const theme = COLOR_THEMES[getThemeIndex(state.totalCount)];
+        const root = document.documentElement;
+        root.style.setProperty('--accent', theme.accent);
+        root.style.setProperty('--accent-glow', theme.glow);
+        root.style.setProperty('--accent-soft', theme.soft);
+        elThemeBadge.textContent = theme.name;
+      }
+
+      function showMilestone(count) {
+        const theme = COLOR_THEMES[getThemeIndex(count)];
+        elMilestoneBanner.textContent = `✦ ${count}個達成！ カラー「${theme.name}」`;
+        elMilestoneBanner.classList.add('show');
+        clearTimeout(elMilestoneBanner._timer);
+        elMilestoneBanner._timer = setTimeout(() => {
+          elMilestoneBanner.classList.remove('show');
+        }, 2600);
+      }
+
+      /* =========================================
+         5. リズム・エフェクト演出
+         ========================================= */
+      function updateRhythm() {
+        const now = performance.now();
+        const delta = now - state.lastActionTime;
+        state.lastActionTime = now;
+
+        if (delta > 0 && delta < 1800) {
+          state.rhythmStreak = Math.min(state.rhythmStreak + 1, 20);
+        } else {
+          state.rhythmStreak = 1;
+        }
+
+        renderRhythm();
+
+        clearTimeout(state.rhythmDecayTimer);
+        state.rhythmDecayTimer = setTimeout(() => {
+          state.rhythmStreak = 0;
+          renderRhythm();
+        }, 2600);
+      }
+
+      function renderRhythm() {
+        const dots = elRhythmDots.children;
+        const litCount = Math.min(5, Math.ceil(state.rhythmStreak / 2));
+        for (let i = 0; i < dots.length; i++) {
+          dots[i].classList.toggle('active', i < litCount);
+        }
+        if (state.rhythmStreak >= 8) {
+          elRhythmText.textContent = 'いいペース';
+        } else if (state.rhythmStreak >= 2) {
+          elRhythmText.textContent = '作業中';
+        } else {
+          elRhythmText.textContent = '待機中';
+        }
+      }
+
+      function triggerRecoil() {
+        elWorkbench.classList.remove('recoil');
+        void elWorkbench.offsetWidth;
+        elWorkbench.classList.add('recoil');
+        setTimeout(() => elWorkbench.classList.remove('recoil'), 90);
+      }
+
+      function spawnFx(clientX, clientY, particleCount = 6) {
+        const rect = elWorkbench.getBoundingClientRect();
+        const x = (clientX != null) ? (clientX - rect.left) : (rect.width / 2);
+        const y = (clientY != null) ? (clientY - rect.top) : (rect.height / 2);
+
+        // 光のリング
+        const ring = document.createElement('div');
+        ring.className = 'fx-ring';
+        ring.style.left = x + 'px';
+        ring.style.top = y + 'px';
+        elFxLayer.appendChild(ring);
+        setTimeout(() => ring.remove(), 450);
+
+        // パーティクル
+        for (let i = 0; i < particleCount; i++) {
+          const p = document.createElement('div');
+          p.className = 'fx-particle';
+          const angle = (Math.PI * 2 * i) / particleCount + (Math.random() * 0.5 - 0.25);
+          const dist = 26 + Math.random() * 34;
+          p.style.left = x + 'px';
+          p.style.top = y + 'px';
+          p.style.setProperty('--tx', Math.cos(angle) * dist + 'px');
+          p.style.setProperty('--ty', Math.sin(angle) * dist + 'px');
+          elFxLayer.appendChild(p);
+          setTimeout(() => p.remove(), 500);
+        }
+      }
+
+      /* =========================================
+         6. 各モードのSVG描画
+         ========================================= */
+      function renderWorkpiece() {
+        if (state.mode === 'unit') {
+          elWorkpieceWrapper.innerHTML = buildUnitSVG();
+        } else if (state.mode === 'screw') {
+          elWorkpieceWrapper.innerHTML = buildScrewSVG();
+        } else {
+          elWorkpieceWrapper.innerHTML = buildBoxSVG();
+        }
+        updateStepGuide();
+      }
+
+      // モード1：ユニット組立
+      function buildUnitSVG() {
+        const s = state.step;
+        return `
+          <svg class="workpiece-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+            <!-- ベースフレーム -->
+            <rect x="24" y="34" width="212" height="192" rx="18" fill="#1e293b" stroke="#475569" stroke-width="3"/>
+            <rect x="36" y="46" width="188" height="168" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+            <!-- フレーム四隅のピン -->
+            <circle cx="46" cy="56" r="4" fill="#475569"/>
+            <circle cx="214" cy="56" r="4" fill="#475569"/>
+            <circle cx="46" cy="204" r="4" fill="#475569"/>
+            <circle cx="214" cy="204" r="4" fill="#475569"/>
+
+            <!-- Step 0 ターゲット: 基板スロット -->
+            ${s === 0 ? `<rect class="target-highlight" data-action="step" x="48" y="58" width="164" height="144" rx="8"/>` : ''}
+
+            <!-- パーツ1: 基板 -->
+            <g class="part-snap ${s >= 1 ? 'part-placed' : 'part-hidden'}">
+              <rect x="48" y="58" width="164" height="144" rx="8" fill="#164e63" stroke="var(--accent)" stroke-width="2"/>
+              <!-- 回路パターン -->
+              <path d="M64 80 H100 V100 M196 80 H160 V100 M64 180 H105 V160 M196 180 H155 V160" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.45" fill="none" stroke-linecap="round"/>
+              <circle cx="64" cy="80" r="3" fill="var(--accent)" opacity="0.7"/>
+              <circle cx="196" cy="80" r="3" fill="var(--accent)" opacity="0.7"/>
+              <circle cx="64" cy="180" r="3" fill="var(--accent)" opacity="0.7"/>
+              <circle cx="196" cy="180" r="3" fill="var(--accent)" opacity="0.7"/>
+              <rect x="96" y="96" width="68" height="68" rx="6" fill="#0c2d3a" stroke="#334155" stroke-width="1.5"/>
+            </g>
+
+            <!-- Step 1 ターゲット: コアチップ -->
+            ${s === 1 ? `<rect class="target-highlight" data-action="step" x="96" y="96" width="68" height="68" rx="8"/>` : ''}
+
+            <!-- パーツ2: コアチップ -->
+            <g class="part-snap ${s >= 2 ? 'part-placed' : 'part-hidden'}">
+              <rect x="100" y="100" width="60" height="60" rx="8" fill="#1e293b" stroke="var(--accent)" stroke-width="2.5"/>
+              <rect x="114" y="114" width="32" height="32" rx="4" fill="var(--accent)" opacity="0.85"/>
+              <circle cx="130" cy="130" r="6" fill="#0f172a"/>
+            </g>
+
+            <!-- Step 2 ターゲット: 保護カバー -->
+            ${s === 2 ? `<rect class="target-highlight" data-action="step" x="38" y="48" width="184" height="164" rx="12"/>` : ''}
+
+            <!-- パーツ3: 保護カバー -->
+            <g class="part-snap ${s >= 3 ? 'part-placed' : 'part-hidden'}">
+              <rect x="38" y="48" width="184" height="164" rx="12" fill="rgba(148, 163, 184, 0.16)" stroke="#94a3b8" stroke-width="2.5"/>
+              <path d="M52 62 L92 62 M52 70 L74 70" stroke="#e2e8f0" stroke-width="2" stroke-opacity="0.35" stroke-linecap="round"/>
+              <rect x="106" y="184" width="48" height="14" rx="4" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>
+            </g>
+
+            <!-- Step 3 ターゲット: ロックレバー -->
+            ${s === 3 ? `<rect class="target-highlight" data-action="step" x="94" y="174" width="72" height="34" rx="8"/>` : ''}
+
+            <!-- パーツ4: ロック完了＆ステータスLED -->
+            <g class="part-snap ${s >= 4 ? 'part-placed' : 'part-hidden'}">
+              <rect x="102" y="182" width="56" height="18" rx="5" fill="#34d399" stroke="#065f46" stroke-width="2"/>
+              <circle cx="198" cy="68" r="6" fill="#34d399"/>
+            </g>
+          </svg>
+        `;
+      }
+
+      // モード2：ネジ締め
+      function buildScrewSVG() {
+        const coords = [
+          { x: 64, y: 68 },
+          { x: 196, y: 68 },
+          { x: 64, y: 192 },
+          { x: 196, y: 192 }
+        ];
+
+        const screwsMarkup = coords.map((pos, idx) => {
+          const tight = state.screws[idx];
+          return `
+            <g class="screw-group ${tight ? 'tight' : 'loose'}" data-screw="${idx}">
+              ${!tight ? `<circle class="target-highlight" cx="${pos.x}" cy="${pos.y}" r="24"/>` : ''}
+              <circle cx="${pos.x}" cy="${pos.y}" r="16" fill="${tight ? '#334155' : '#475569'}" stroke="${tight ? '#34d399' : 'var(--accent)'}" stroke-width="2.5"/>
+              <line x1="${pos.x - 8}" y1="${pos.y}" x2="${pos.x + 8}" y2="${pos.y}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
+              <line x1="${pos.x}" y1="${pos.y - 8}" x2="${pos.x}" y2="${pos.y + 8}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
+            </g>
+          `;
+        }).join('');
+
+        const allTight = state.screws.every(Boolean);
+
+        return `
+          <svg class="workpiece-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+            <!-- メタルプレート -->
+            <rect x="28" y="32" width="204" height="196" rx="18" fill="#1e293b" stroke="#475569" stroke-width="3"/>
+            <rect x="42" y="46" width="176" height="168" rx="10" fill="#273444" stroke="#334155" stroke-width="2"/>
+            <!-- 中央の銘板デザイン -->
+            <rect x="86" y="106" width="88" height="48" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+            <line x1="100" y1="124" x2="160" y2="124" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+            <line x1="112" y1="138" x2="148" y2="138" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+            <!-- 完了インジケーター -->
+            <circle cx="130" cy="72" r="5" fill="${allTight ? '#34d399' : '#334155'}"/>
+            ${screwsMarkup}
+          </svg>
+        `;
+      }
+
+      // モード3：箱詰め＆スタンプ
+      function buildBoxSVG() {
+        const s = state.step;
+        const closed = s >= 1;
+        const taped = s >= 2;
+        const stamped = s >= 3;
+
+        return `
+          <svg class="workpiece-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+            <!-- ダンボール本体 -->
+            <rect x="34" y="42" width="192" height="176" rx="10" fill="#926c44" stroke="#6e4f30" stroke-width="3"/>
+
+            <!-- 開いている状態の中身 -->
+            <g style="opacity: ${closed ? 0 : 1}; transition: opacity 0.2s ease;">
+              <rect x="48" y="56" width="164" height="148" rx="6" fill="#4a3520"/>
+              <!-- 中に入っている完成ユニット -->
+              <rect x="74" y="76" width="112" height="108" rx="10" fill="#1e293b" stroke="var(--accent)" stroke-width="2"/>
+              <circle cx="130" cy="130" r="18" fill="var(--accent)" opacity="0.75"/>
+            </g>
+
+            <!-- 上下フラップ -->
+            <rect class="box-flap" x="36" y="44" width="188" height="86" rx="4" fill="#b08456" stroke="#7c5a37" stroke-width="2"
+              style="transform: ${closed ? 'scaleY(1)' : 'translateY(-36px) scaleY(0.32)'};"/>
+            <rect class="box-flap" x="36" y="130" width="188" height="86" rx="4" fill="#a57a4e" stroke="#7c5a37" stroke-width="2"
+              style="transform: ${closed ? 'scaleY(1)' : 'translateY(36px) scaleY(0.32)'};"/>
+
+            <!-- Step 0 ターゲット: フラップを閉じる -->
+            ${s === 0 ? `<rect class="target-highlight" data-action="step" x="42" y="50" width="176" height="160" rx="8"/>` : ''}
+
+            <!-- Step 1 ターゲット: テープを貼る -->
+            ${s === 1 ? `<rect class="target-highlight" data-action="step" x="32" y="114" width="196" height="32" rx="6"/>` : ''}
+
+            <!-- クラフトテープ -->
+            <rect class="box-tape ${taped ? 'applied' : 'hidden'}" x="30" y="116" width="200" height="28" rx="2" fill="#e2c091" fill-opacity="0.92" stroke="#c29b67" stroke-width="1.5"/>
+
+            <!-- Step 2 ターゲット: 検品スタンプ -->
+            ${s === 2 ? `<circle class="target-highlight" data-action="step" cx="170" cy="172" r="30"/>` : ''}
+
+            <!-- 検品スタンプ -->
+            <g class="box-stamp ${stamped ? 'stamped' : 'hidden'}">
+              <circle cx="170" cy="172" r="24" fill="rgba(239, 68, 68, 0.14)" stroke="#ef4444" stroke-width="3"/>
+              <circle cx="170" cy="172" r="19" fill="none" stroke="#ef4444" stroke-width="1" stroke-dasharray="3 2"/>
+              <text x="170" y="177" text-anchor="middle" fill="#ef4444" font-size="14" font-weight="800" letter-spacing="1">検品済</text>
+            </g>
+          </svg>
+        `;
+      }
+
+      /* =========================================
+         7. ステップガイド表示
+         ========================================= */
+      function updateStepGuide() {
+        let totalSteps = 4;
+        let current = state.step;
+        let label = '';
+
+        if (state.mode === 'unit') {
+          totalSteps = 4;
+          const labels = ['① 基板をセット', '② コアチップを装着', '③ カバーを被せる', '④ ロックを締めて出荷', '出荷中…'];
+          label = labels[Math.min(current, 4)];
+        } else if (state.mode === 'screw') {
+          totalSteps = 4;
+          current = state.screws.filter(Boolean).length;
+          label = current < 4 ? `ネジを締める（残り ${4 - current} 本）` : '出荷中…';
+        } else {
+          totalSteps = 3;
+          const labels = ['① フラップを閉じる', '② テープを貼る', '③ 検品スタンプを押す', '出荷中…'];
+          label = labels[Math.min(current, 3)];
+        }
+
+        elStepLabel.textContent = label;
+        let dotsHtml = '';
+        for (let i = 0; i < totalSteps; i++) {
+          let cls = 'step-dot';
+          if (i < current) cls += ' done';
+          else if (i === current && !state.isShipping) cls += ' current';
+          dotsHtml += `<span class="${cls}"></span>`;
+        }
+        elStepDots.innerHTML = dotsHtml;
+      }
+
+      /* =========================================
+         8. 作業アクション・出荷ロジック
+         ========================================= */
+      function advanceAction(clientX = null, clientY = null, specificScrewIdx = null) {
+        // 出荷アニメーション中に連打されたら、即座に次のワークピースへ切り替えてストレスゼロにする
+        if (state.isShipping) {
+          finishShippingImmediately();
+          return;
+        }
+
+        updateRhythm();
+        triggerRecoil();
+
+        if (state.mode === 'unit') {
+          state.step += 1;
+          sound.playSnap(state.step - 1);
+          spawnFx(clientX, clientY, 7);
+          renderWorkpiece();
+          if (state.step >= 4) {
+            beginShipping();
+          }
+        } else if (state.mode === 'screw') {
+          let targetIdx = specificScrewIdx;
+          if (targetIdx === null || state.screws[targetIdx]) {
+            targetIdx = state.screws.findIndex(v => !v);
+          }
+          if (targetIdx !== -1) {
+            state.screws[targetIdx] = true;
+            const doneCount = state.screws.filter(Boolean).length;
+            sound.playScrew(doneCount - 1);
+            spawnFx(clientX, clientY, 6);
+            renderWorkpiece();
+            if (doneCount >= 4) {
+              beginShipping();
+            }
+          }
+        } else if (state.mode === 'box') {
+          state.step += 1;
+          if (state.step === 1) sound.playBoxFold();
+          else if (state.step === 2) sound.playTape();
+          else sound.playStamp();
+          spawnFx(clientX, clientY, state.step === 3 ? 10 : 6);
+          renderWorkpiece();
+          if (state.step >= 3) {
+            beginShipping();
+          }
+        }
+      }
+
+      function beginShipping() {
+        state.isShipping = true;
+        state.totalCount += 1;
+        saveState();
+
+        // カウンター更新＆バンプ
+        elTotalCount.textContent = state.totalCount;
+        elTotalCount.classList.remove('bump');
+        void elTotalCount.offsetWidth;
+        elTotalCount.classList.add('bump');
+        setTimeout(() => elTotalCount.classList.remove('bump'), 160);
+
+        // テーマ更新・マイルストーン判定
+        applyTheme();
+        if (MILESTONES.includes(state.totalCount)) {
+          showMilestone(state.totalCount);
+        }
+
+        // 出荷音
+        setTimeout(() => sound.playComplete(), 70);
+
+        // 少しだけ完成形を見せてから右へ流す
+        state.shipTimer = setTimeout(() => {
+          elWorkpieceWrapper.classList.remove('enter');
+          elWorkpieceWrapper.classList.add('exit');
+          elConveyorTrack.classList.remove('moving');
+          void elConveyorTrack.offsetWidth;
+          elConveyorTrack.classList.add('moving');
+
+          state.shipTimer = setTimeout(() => {
+            spawnNextWorkpiece();
+          }, 260);
+        }, 160);
+      }
+
+      function finishShippingImmediately() {
+        clearTimeout(state.shipTimer);
+        spawnNextWorkpiece();
+      }
+
+      function spawnNextWorkpiece() {
+        state.isShipping = false;
+        state.step = 0;
+        state.screws = [false, false, false, false];
+
+        elWorkpieceWrapper.classList.remove('exit', 'enter');
+        renderWorkpiece();
+        void elWorkpieceWrapper.offsetWidth;
+        elWorkpieceWrapper.classList.add('enter');
+      }
+
+      /* =========================================
+         9. イベントリスナー設定
+         ========================================= */
+      // 作業台のクリック／タップ
+      elWorkbench.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+
+        // ネジを直接タップした場合
+        const screwEl = e.target.closest('[data-screw]');
+        if (state.mode === 'screw' && screwEl) {
+          const idx = parseInt(screwEl.getAttribute('data-screw'), 10);
+          if (!state.screws[idx]) {
+            advanceAction(e.clientX, e.clientY, idx);
+            return;
+          }
+        }
+
+        // ハイライト領域を直接タップした場合
+        const actionEl = e.target.closest('[data-action="step"]');
+        if (actionEl) {
+          advanceAction(e.clientX, e.clientY);
+          return;
+        }
+
+        // 「どこでもタップ」がオンなら作業台のどこでも進行
+        if (state.tapAnywhere) {
+          advanceAction(e.clientX, e.clientY);
+        }
+      });
+
+      // キーボード操作（Space / Enter）
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.code === 'Enter') {
+          // ボタンにフォーカスがある時は二重発火を防ぐ
+          if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+            return;
+          }
+          e.preventDefault();
+          advanceAction();
+        }
+      });
+
+      // モード切替タブ
+      elModeTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const newMode = tab.getAttribute('data-mode');
+          if (newMode === state.mode) return;
+          state.mode = newMode;
+          clearTimeout(state.shipTimer);
+          elModeTabs.forEach(t => t.classList.toggle('active', t === tab));
+          saveState();
+          spawnNextWorkpiece();
+        });
+      });
+
+      // どこでもタップ切替
+      elTapAnywhereToggle.addEventListener('click', () => {
+        state.tapAnywhere = !state.tapAnywhere;
+        elTapAnywhereToggle.classList.toggle('active', state.tapAnywhere);
+        elTapAnywhereToggle.setAttribute('aria-pressed', String(state.tapAnywhere));
+        saveState();
+      });
+
+      // ミュート切替
+      function renderMuteBtn() {
+        elMuteBtn.classList.toggle('muted', state.muted);
+        elMuteIcon.textContent = state.muted ? '🔇' : '🔊';
+        elMuteLabel.textContent = state.muted ? 'ミュート' : '音あり';
+      }
+
+      elMuteBtn.addEventListener('click', () => {
+        state.muted = !state.muted;
+        sound.muted = state.muted;
+        renderMuteBtn();
+        saveState();
+      });
+
+      // リセットボタン（誤操作防止の2段階クリック）
+      elResetBtn.addEventListener('click', () => {
+        if (!state.resetConfirming) {
+          state.resetConfirming = true;
+          elResetBtn.classList.add('confirm-reset');
+          elResetLabel.textContent = '本当に0にする？';
+          clearTimeout(state.resetConfirmTimer);
+          state.resetConfirmTimer = setTimeout(() => {
+            state.resetConfirming = false;
+            elResetBtn.classList.remove('confirm-reset');
+            elResetLabel.textContent = 'リセット';
+          }, 3000);
+        } else {
+          clearTimeout(state.resetConfirmTimer);
+          state.resetConfirming = false;
+          elResetBtn.classList.remove('confirm-reset');
+          elResetLabel.textContent = 'リセット';
+          state.totalCount = 0;
+          elTotalCount.textContent = '0';
+          applyTheme();
+          saveState();
+        }
+      });
+
+      /* =========================================
+         10. 初期化
+         ========================================= */
+      function init() {
+        loadState();
+        elTotalCount.textContent = state.totalCount;
+        elModeTabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-mode') === state.mode));
+        elTapAnywhereToggle.classList.toggle('active', state.tapAnywhere);
+        elTapAnywhereToggle.setAttribute('aria-pressed', String(state.tapAnywhere));
+        renderMuteBtn();
+        applyTheme();
+        renderWorkpiece();
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
