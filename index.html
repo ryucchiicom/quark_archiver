@@ -1,1569 +1,4146 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>無心・組み立て作業シミュレーター</title>
-  <style>
-    /* =========================================
-       カラー変数・テーマ設定（ダーク・インダストリアル）
-       ========================================= */
-    :root {
-      --bg-base: #0f1419;
-      --bg-panel: #182028;
-      --bg-elevated: #222d38;
-      --border-subtle: #2c3a47;
-      --text-main: #e2e8f0;
-      --text-muted: #8b9bb4;
-      --accent: #38bdf8;
-      --accent-glow: rgba(56, 189, 248, 0.35);
-      --accent-soft: rgba(56, 189, 248, 0.14);
-      --success: #34d399;
-      --danger: #f87171;
-      --conveyor-bg: #131920;
-      --conveyor-stripe: #1a222b;
-      --radius-sm: 8px;
-      --radius-md: 14px;
-      --radius-lg: 20px;
-      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100%;
-      height: 100dvh;
-      overflow: hidden;
-      background-color: var(--bg-base);
-      color: var(--text-main);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
-      touch-action: manipulation;
-    }
-
-    /* =========================================
-       全体レイアウト
-       ========================================= */
-    .app-container {
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 100%;
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 12px 16px 16px;
-      gap: 10px;
-    }
-
-    /* =========================================
-       ヘッダー・ステータスバー
-       ========================================= */
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 10px 14px;
-      flex-shrink: 0;
-    }
-
-    .status-group {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-
-    .counter-box {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-    }
-
-    .counter-label {
-      font-size: 11px;
-      color: var(--text-muted);
-      letter-spacing: 0.05em;
-    }
-
-    .counter-value {
-      font-size: 24px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      color: var(--accent);
-      line-height: 1;
-      transition: transform 0.15s var(--ease-spring), color 0.4s ease;
-    }
-
-    .counter-value.bump {
-      transform: scale(1.22);
-    }
-
-    .theme-badge {
-      font-size: 10px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid var(--accent-glow);
-      font-weight: 600;
-      transition: all 0.4s ease;
-    }
-
-    /* 連続リズム表示 */
-    .rhythm-box {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding-left: 12px;
-      border-left: 1px solid var(--border-subtle);
-    }
-
-    .rhythm-dots {
-      display: flex;
-      gap: 4px;
-    }
-
-    .rhythm-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-subtle);
-      transition: all 0.2s ease;
-    }
-
-    .rhythm-dot.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      box-shadow: 0 0 8px var(--accent-glow);
-    }
-
-    .rhythm-text {
-      font-size: 11px;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-      min-width: 48px;
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .icon-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      height: 36px;
-      padding: 0 10px;
-      background: var(--bg-elevated);
-      color: var(--text-main);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
-    }
-
-    .icon-btn:hover {
-      background: #2b3846;
-      border-color: #3d5063;
-    }
-
-    .icon-btn:active {
-      transform: scale(0.95);
-    }
-
-    .icon-btn.muted {
-      color: var(--text-muted);
-      opacity: 0.75;
-    }
-
-    .icon-btn.confirm-reset {
-      background: rgba(248, 113, 113, 0.18);
-      border-color: var(--danger);
-      color: var(--danger);
-    }
-
-    /* =========================================
-       コントロールバー（モード切替・おまかせトグル）
-       ========================================= */
-    .controls-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-      flex-shrink: 0;
-    }
-
-    .mode-tabs {
-      display: flex;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 4px;
-      gap: 4px;
-      flex: 1;
-      min-width: 240px;
-    }
-
-    .mode-tab {
-      flex: 1;
-      padding: 8px 10px;
-      border: none;
-      border-radius: 10px;
-      background: transparent;
-      color: var(--text-muted);
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      white-space: nowrap;
-    }
-
-    .mode-tab:hover {
-      color: var(--text-main);
-    }
-
-    .mode-tab.active {
-      background: var(--bg-elevated);
-      color: var(--accent);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-    }
-
-    /* どこでもタップ切替トグル */
-    .toggle-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 6px 12px;
-      cursor: pointer;
-      font-size: 12px;
-      color: var(--text-muted);
-      transition: border-color 0.2s ease, color 0.2s ease;
-    }
-
-    .toggle-pill.active {
-      border-color: var(--accent-glow);
-      color: var(--text-main);
-    }
-
-    .toggle-switch {
-      width: 34px;
-      height: 18px;
-      background: var(--bg-elevated);
-      border-radius: 999px;
-      position: relative;
-      transition: background 0.2s ease;
-      border: 1px solid var(--border-subtle);
-    }
-
-    .toggle-switch::after {
-      content: "";
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      transition: transform 0.2s var(--ease-spring), background 0.2s ease;
-    }
-
-    .toggle-pill.active .toggle-switch {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-    }
-
-    .toggle-pill.active .toggle-switch::after {
-      transform: translateX(16px);
-      background: var(--accent);
-    }
-
-    /* =========================================
-       メイン作業台（ベルトコンベア）
-       ========================================= */
-    .workbench {
-      position: relative;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: var(--conveyor-bg);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      cursor: pointer;
-      box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55);
-      transition: transform 0.08s ease;
-    }
-
-    /* 作業台のわずかな反動 */
-    .workbench.recoil {
-      transform: scale(0.992);
-    }
-
-    /* コンベアの溝・ライン */
-    .conveyor-track {
-      position: absolute;
-      inset: 0;
-      background-image: repeating-linear-gradient(
-        90deg,
-        transparent 0px,
-        transparent 44px,
-        var(--conveyor-stripe) 44px,
-        var(--conveyor-stripe) 48px
-      );
-      background-size: 48px 100%;
-      opacity: 0.85;
-      pointer-events: none;
-    }
-
-    .conveyor-track.moving {
-      animation: beltMove 0.36s var(--ease-out-expo);
-    }
-
-    @keyframes beltMove {
-      from { background-position: 0 0; }
-      to { background-position: 192px 0; }
-    }
-
-    /* コンベアの上下レール */
-    .conveyor-rail {
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 14px;
-      background: linear-gradient(180deg, #24303c, #171f27);
-      border-top: 1px solid #334354;
-      border-bottom: 1px solid #0d1217;
-      pointer-events: none;
-      z-index: 2;
-    }
-
-    .conveyor-rail.top { top: 18px; }
-    .conveyor-rail.bottom { bottom: 18px; }
-
-    /* マイルストーン祝福インラインバナー（操作を邪魔しない） */
-    .milestone-banner {
-      position: absolute;
-      top: 42px;
-      left: 50%;
-      transform: translateX(-50%) translateY(-16px);
-      background: rgba(24, 32, 40, 0.92);
-      border: 1px solid var(--accent);
-      color: var(--accent);
-      padding: 6px 16px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      box-shadow: 0 4px 20px var(--accent-glow);
-      opacity: 0;
-      pointer-events: none;
-      z-index: 20;
-      transition: opacity 0.3s ease, transform 0.35s var(--ease-spring);
-      white-space: nowrap;
-    }
-
-    .milestone-banner.show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-
-    /* ワークピース配置ステージ */
-    .stage {
-      position: relative;
-      width: min(340px, 84vw);
-      height: min(340px, 84vw);
-      max-height: 58vh;
-      max-width: 58vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 5;
-    }
-
-    .workpiece-wrapper {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      will-change: transform, opacity;
-    }
-
-    .workpiece-wrapper.enter {
-      animation: slideInLeft 0.32s var(--ease-out-expo) forwards;
-    }
-
-    .workpiece-wrapper.exit {
-      animation: slideOutRight 0.3s cubic-bezier(0.55, 0, 0.85, 0.35) forwards;
-    }
-
-    @keyframes slideInLeft {
-      0% { transform: translateX(-115%) scale(0.96); opacity: 0; }
-      100% { transform: translateX(0) scale(1); opacity: 1; }
-    }
-
-    @keyframes slideOutRight {
-      0% { transform: translateX(0) scale(1); opacity: 1; }
-      100% { transform: translateX(120%) scale(0.96); opacity: 0; }
-    }
-
-    .workpiece-svg {
-      width: 100%;
-      height: 100%;
-      overflow: visible;
-      filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.55));
-    }
-
-    /* SVGパーツ共通のマイクロアニメーション */
-    .part-snap {
-      transition: transform 0.24s var(--ease-spring), opacity 0.18s ease;
-      transform-box: fill-box;
-      transform-origin: center;
-    }
-
-    .part-hidden {
-      opacity: 0;
-      transform: translateY(-22px) scale(0.86);
-      pointer-events: none;
-    }
-
-    .part-placed {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-
-    /* タップ対象ハイライト */
-    .target-zone {
-      cursor: pointer;
-    }
-
-    .target-highlight {
-      fill: var(--accent-soft);
-      stroke: var(--accent);
-      stroke-width: 2.5;
-      stroke-dasharray: 6 4;
-      animation: pulseHighlight 1.4s ease-in-out infinite;
-      cursor: pointer;
-      transition: fill 0.15s ease;
-    }
-
-    .target-highlight:hover {
-      fill: rgba(56, 189, 248, 0.25);
-    }
-
-    @keyframes pulseHighlight {
-      0%, 100% { opacity: 0.55; stroke-dashoffset: 0; }
-      50% { opacity: 1; stroke-dashoffset: 10; }
-    }
-
-    /* ネジのアニメーション */
-    .screw-group {
-      transform-box: fill-box;
-      transform-origin: center;
-      transition: transform 0.28s var(--ease-spring);
-      cursor: pointer;
-    }
-
-    .screw-group.loose {
-      transform: scale(1.16) rotate(0deg);
-    }
-
-    .screw-group.tight {
-      transform: scale(0.92) rotate(225deg);
-      cursor: default;
-    }
-
-    /* ダンボールのフラップ */
-    .box-flap {
-      transform-box: fill-box;
-      transform-origin: center;
-      transition: transform 0.26s var(--ease-spring), opacity 0.2s ease;
-    }
-
-    /* テープの貼り付け */
-    .box-tape {
-      transform-box: fill-box;
-      transform-origin: left center;
-      transition: transform 0.24s var(--ease-out-expo), opacity 0.12s ease;
-    }
-
-    .box-tape.hidden {
-      transform: scaleX(0);
-      opacity: 0;
-    }
-
-    .box-tape.applied {
-      transform: scaleX(1);
-      opacity: 1;
-    }
-
-    /* スタンプ */
-    .box-stamp {
-      transform-box: fill-box;
-      transform-origin: center;
-      transition: transform 0.2s var(--ease-spring), opacity 0.12s ease;
-    }
-
-    .box-stamp.hidden {
-      transform: scale(1.7) rotate(-14deg);
-      opacity: 0;
-    }
-
-    .box-stamp.stamped {
-      transform: scale(1) rotate(-8deg);
-      opacity: 1;
-    }
-
-    /* =========================================
-       エフェクトレイヤー（光リング・パーティクル）
-       ========================================= */
-    .fx-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      overflow: hidden;
-      z-index: 15;
-    }
-
-    .fx-ring {
-      position: absolute;
-      width: 24px;
-      height: 24px;
-      margin-left: -12px;
-      margin-top: -12px;
-      border-radius: 50%;
-      border: 2px solid var(--accent);
-      animation: ringExpand 0.42s var(--ease-out-expo) forwards;
-    }
-
-    @keyframes ringExpand {
-      0% { transform: scale(0.4); opacity: 0.95; border-width: 3px; }
-      100% { transform: scale(3.4); opacity: 0; border-width: 1px; }
-    }
-
-    .fx-particle {
-      position: absolute;
-      width: 6px;
-      height: 6px;
-      margin-left: -3px;
-      margin-top: -3px;
-      border-radius: 50%;
-      background: var(--accent);
-      animation: particleFly 0.48s var(--ease-out-expo) forwards;
-    }
-
-    @keyframes particleFly {
-      0% { transform: translate(0, 0) scale(1); opacity: 1; }
-      100% { transform: translate(var(--tx), var(--ty)) scale(0.1); opacity: 0; }
-    }
-
-    /* =========================================
-       フッターガイド（ステップ表示）
-       ========================================= */
-    .footer-guide {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 10px 14px;
-      flex-shrink: 0;
-      gap: 10px;
-    }
-
-    .step-info {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .step-dots {
-      display: flex;
-      gap: 5px;
-    }
-
-    .step-dot {
-      width: 18px;
-      height: 6px;
-      border-radius: 999px;
-      background: var(--bg-elevated);
-      transition: background 0.2s ease, width 0.2s ease;
-    }
-
-    .step-dot.done {
-      background: var(--success);
-    }
-
-    .step-dot.current {
-      background: var(--accent);
-      width: 26px;
-    }
-
-    .step-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-main);
-    }
-
-    .key-hint {
-      font-size: 11px;
-      color: var(--text-muted);
-      white-space: nowrap;
-    }
-
-    .kbd {
-      display: inline-block;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-subtle);
-      font-family: monospace;
-      font-size: 11px;
-      color: var(--text-main);
-    }
-
-    /* スマホ向け微調整 */
-    @media (max-width: 600px) {
-      .app-container {
-        padding: 8px 10px 12px;
-        gap: 8px;
-      }
-      .header {
-        padding: 8px 10px;
-      }
-      .rhythm-box {
-        display: none;
-      }
-      .mode-tab {
-        font-size: 12px;
-        padding: 7px 6px;
-      }
-      .key-hint {
-        display: none;
-      }
-      .toggle-pill {
-        width: 100%;
-        justify-content: space-between;
-      }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>QUARK (.qrk) — Next-Gen Adaptive Archiver</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --bg-elev: #121722;
+    --bg-card: #161d2b;
+    --bg-hover: #1e2738;
+    --border: #263147;
+    --border-bright: #3a4b6b;
+    --text: #e6edf7;
+    --text-muted: #8b9bb4;
+    --accent: #38bdf8;
+    --accent-dim: rgba(56, 189, 248, 0.14);
+    --accent-2: #818cf8;
+    --ok: #34d399;
+    --ok-dim: rgba(52, 211, 153, 0.16);
+    --warn: #fbbf24;
+    --warn-dim: rgba(251, 191, 36, 0.14);
+    --err: #f87171;
+    --err-dim: rgba(248, 113, 113, 0.15);
+    --purple: #c084fc;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.55;
+    min-height: 100vh;
+  }
+  .app {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 16px 14px 48px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo {
+    width: 38px; height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1 55%, #a855f7);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 18px; color: #fff;
+    box-shadow: 0 4px 18px rgba(99, 102, 241, 0.35);
+    letter-spacing: -0.5px;
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.4px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .badge {
+    font-size: 11px; font-family: var(--mono); font-weight: 600;
+    padding: 2px 7px; border-radius: 999px;
+    background: var(--accent-dim); color: var(--accent);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+  }
+  .brand-sub { font-size: 12px; color: var(--text-muted); margin-top: 1px; }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    background: var(--bg-elev);
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .tab-btn {
+    border: none; background: transparent; color: var(--text-muted);
+    padding: 7px 13px; border-radius: 7px; cursor: pointer;
+    font-size: 13px; font-weight: 600; font-family: inherit;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .tab-btn.active { background: var(--accent-dim); color: var(--accent); }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .card-title {
+    font-size: 13px; font-weight: 700; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: 0.6px;
+    margin: 0 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+
+  .dropzone {
+    border: 2px dashed var(--border-bright);
+    border-radius: var(--radius);
+    background: rgba(18, 23, 34, 0.7);
+    padding: 26px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+  .dropzone.flash-ok {
+    border-color: var(--ok);
+    background: var(--ok-dim);
+  }
+  .dropzone.flash-err {
+    border-color: var(--err);
+    background: var(--err-dim);
+  }
+  .dropzone-main { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+  .dropzone-sub { font-size: 12px; color: var(--text-muted); }
+
+  .btn-row {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
+  }
+  .btn {
+    border: 1px solid var(--border-bright);
+    background: var(--bg-elev);
+    color: var(--text);
+    padding: 8px 13px;
+    border-radius: var(--radius-sm);
+    font-size: 13px; font-weight: 600; font-family: inherit;
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.08s;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--accent); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #4f46e5);
+    border-color: transparent; color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    border-color: transparent;
+  }
+  .btn-danger { border-color: rgba(248, 113, 113, 0.4); color: var(--err); }
+  .btn-danger:hover:not(:disabled) { background: var(--err-dim); border-color: var(--err); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn.flash-ok {
+    background: var(--ok-dim) !important;
+    border-color: var(--ok) !important;
+    color: var(--ok) !important;
+  }
+
+  .file-list {
+    margin-top: 12px;
+    max-height: 240px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev);
+  }
+  .file-item {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(38, 49, 71, 0.55);
+    font-size: 13px;
+  }
+  .file-item:last-child { border-bottom: none; }
+  .file-path {
+    font-family: var(--mono); font-size: 12px;
+    word-break: break-all; flex: 1;
+  }
+  .file-meta {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    font-family: var(--mono); font-size: 11px; color: var(--text-muted);
+  }
+  .tag {
+    font-size: 10px; font-family: var(--mono); font-weight: 700;
+    padding: 2px 6px; border-radius: 5px;
+    background: rgba(139, 155, 180, 0.14); color: var(--text-muted);
+  }
+  .tag-code { background: rgba(56, 189, 248, 0.15); color: var(--accent); }
+  .tag-text { background: rgba(52, 211, 153, 0.15); color: var(--ok); }
+  .tag-bin { background: rgba(192, 132, 252, 0.15); color: var(--purple); }
+  .tag-comp { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
+
+  .level-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+    gap: 8px;
+  }
+  .level-card {
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    border-radius: var(--radius-sm);
+    padding: 10px 11px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+  .level-card:hover { border-color: var(--border-bright); background: var(--bg-hover); }
+  .level-card.selected {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+  .level-card.lvl-max.selected {
+    border-color: var(--purple);
+    background: rgba(192, 132, 252, 0.14);
+  }
+  .level-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  .level-num {
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    color: var(--accent);
+  }
+  .level-card.lvl-max .level-num { color: var(--purple); }
+  .level-name { font-weight: 700; font-size: 14px; }
+  .level-desc { font-size: 11.5px; color: var(--text-muted); line-height: 1.4; }
+  .level-pipe {
+    margin-top: 6px; font-family: var(--mono); font-size: 10px;
+    color: var(--text-muted); opacity: 0.9;
+  }
+
+  .options-row {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+    margin-top: 14px; padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .opt-check {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 13px; cursor: pointer; user-select: none;
+  }
+  .opt-check input { accent-color: var(--accent); width: 15px; height: 15px; }
+  .input-text {
+    background: var(--bg-elev); border: 1px solid var(--border-bright);
+    color: var(--text); padding: 7px 10px; border-radius: var(--radius-sm);
+    font-family: var(--mono); font-size: 13px; min-width: 180px;
+  }
+  .input-text:focus { outline: none; border-color: var(--accent); }
+
+  .progress-wrap {
+    margin-top: 14px;
+    padding: 12px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    display: none;
+  }
+  .progress-wrap.visible { display: block; }
+  .progress-top {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; margin-bottom: 7px; font-family: var(--mono);
+  }
+  .progress-bar-bg {
+    height: 8px; background: #090c12; border-radius: 999px; overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--purple));
+    transition: width 0.12s linear;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .stat-box {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+  }
+  .stat-label { font-size: 11px; color: var(--text-muted); }
+  .stat-val { font-family: var(--mono); font-size: 17px; font-weight: 700; margin-top: 2px; }
+  .stat-val.good { color: var(--ok); }
+  .stat-val.accent { color: var(--accent); }
+
+  table {
+    width: 100%; border-collapse: collapse; font-size: 12.5px;
+  }
+  th, td {
+    text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+  }
+  th { color: var(--text-muted); font-weight: 600; font-family: var(--sans); font-size: 12px; }
+  .table-wrap { overflow-x: auto; }
+  .bar-cell { width: 140px; }
+  .mini-bar-bg {
+    height: 8px; background: #090c12; border-radius: 4px; overflow: hidden;
+  }
+  .mini-bar-fill {
+    height: 100%; background: var(--accent); border-radius: 4px;
+  }
+  .mini-bar-fill.best { background: var(--ok); }
+  .mini-bar-fill.ref { background: var(--warn); }
+
+  .dl-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+  .dl-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  }
+  .dl-card h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .dl-card p { margin: 0; font-size: 12.5px; color: var(--text-muted); }
+
+  .preview-box {
+    margin-top: 12px;
+    background: #090c12;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+    max-height: 360px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    display: none;
+  }
+  .preview-box.visible { display: block; }
+  .preview-img { max-width: 100%; max-height: 320px; border-radius: 6px; display: block; }
+
+  .note {
+    font-size: 12px; color: var(--text-muted);
+    background: rgba(56, 189, 248, 0.06);
+    border-left: 3px solid var(--accent);
+    padding: 9px 12px; border-radius: 0 6px 6px 0;
+    margin-top: 10px;
+  }
+  .mono { font-family: var(--mono); }
+  .hidden { display: none !important; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    font-family: var(--mono); font-size: 11px; padding: 3px 8px;
+    border-radius: 6px; background: var(--bg-elev); border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+</style>
 </head>
 <body>
-  <div class="app-container">
-    <!-- ヘッダー：完成数・リズム・ミュート・リセット -->
-    <header class="header">
-      <div class="status-group">
-        <div class="counter-box">
-          <span class="counter-label">完成数</span>
-          <span class="counter-value" id="totalCount">0</span>
-        </div>
-        <span class="theme-badge" id="themeBadge">シアン</span>
-        <div class="rhythm-box" title="一定ペースで作業すると点灯します">
-          <div class="rhythm-dots" id="rhythmDots">
-            <span class="rhythm-dot"></span>
-            <span class="rhythm-dot"></span>
-            <span class="rhythm-dot"></span>
-            <span class="rhythm-dot"></span>
-            <span class="rhythm-dot"></span>
-          </div>
-          <span class="rhythm-text" id="rhythmText">待機中</span>
-        </div>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">Q</div>
+      <div>
+        <h1>QUARK <span class="badge">.qrk v1.0</span></h1>
+        <div class="brand-sub">Adaptive Multi-Stage Compression &amp; Archiver (Lv.0 None 〜 Lv.5 MAX)</div>
       </div>
+    </div>
+    <nav class="tabs" id="mainTabs">
+      <button class="tab-btn active" data-tab="compress">圧縮</button>
+      <button class="tab-btn" data-tab="extract">展開 / 中身を見る</button>
+      <button class="tab-btn" data-tab="bench">ベンチマーク</button>
+      <button class="tab-btn" data-tab="downloads">ダウンロード</button>
+    </nav>
+  </header>
 
-      <div class="header-actions">
-        <button type="button" class="icon-btn" id="muteBtn" aria-label="音声のオンオフ">
-          <span id="muteIcon">🔊</span>
-          <span id="muteLabel">音あり</span>
-        </button>
-        <button type="button" class="icon-btn" id="resetBtn" aria-label="カウントをリセット">
-          <span id="resetLabel">リセット</span>
-        </button>
+  <!-- ==================== COMPRESS TAB ==================== -->
+  <section class="panel active" id="panel-compress">
+    <div class="card">
+      <div class="card-title">
+        <span>1. ファイル / フォルダを追加</span>
+        <span class="mono" id="compSummary">0 files / 0 B</span>
       </div>
-    </header>
-
-    <!-- コントロール：モード切替・どこでもタップ -->
-    <div class="controls-bar">
-      <div class="mode-tabs" role="tablist">
-        <button type="button" class="mode-tab active" data-mode="unit" role="tab">ユニット組立</button>
-        <button type="button" class="mode-tab" data-mode="screw" role="tab">ネジ締め</button>
-        <button type="button" class="mode-tab" data-mode="box" role="tab">箱詰め</button>
+      <div class="dropzone" id="compDropzone">
+        <div class="dropzone-main">ここにファイルやフォルダをドロップ</div>
+        <div class="dropzone-sub">複数ファイル・フォルダ階層をそのまま保持して .qrk にまとめられます</div>
       </div>
-
-      <button type="button" class="toggle-pill active" id="tapAnywhereToggle" aria-pressed="true">
-        <span>どこでもタップ / おまかせ</span>
-        <span class="toggle-switch"></span>
-      </button>
+      <div class="btn-row">
+        <button class="btn" id="btnAddFiles">+ ファイルを追加</button>
+        <button class="btn" id="btnAddFolder">+ フォルダを追加</button>
+        <button class="btn" id="btnLoadSample">テスト用サンプルを追加</button>
+        <button class="btn btn-danger" id="btnClearFiles">クリア</button>
+        <input type="file" id="inputFiles" multiple class="hidden">
+        <input type="file" id="inputFolder" webkitdirectory directory multiple class="hidden">
+      </div>
+      <div class="file-list hidden" id="compFileList"></div>
     </div>
 
-    <!-- メイン作業エリア（ベルトコンベア） -->
-    <main class="workbench" id="workbench">
-      <div class="conveyor-track" id="conveyorTrack"></div>
-      <div class="conveyor-rail top"></div>
-      <div class="conveyor-rail bottom"></div>
-
-      <!-- マイルストーン祝福バナー -->
-      <div class="milestone-banner" id="milestoneBanner"></div>
-
-      <!-- ワークピース表示領域 -->
-      <div class="stage" id="stage">
-        <div class="workpiece-wrapper enter" id="workpieceWrapper"></div>
+    <div class="card">
+      <div class="card-title"><span>2. 圧縮レベルを選択</span></div>
+      <div class="level-grid" id="levelGrid">
+        <div class="level-card" data-level="0">
+          <div class="level-head"><span class="level-name">None / なし</span><span class="level-num">Lv.0</span></div>
+          <div class="level-desc">一切圧縮せず、複数ファイルやフォルダを1つにまとめるだけの高速モード。</div>
+          <div class="level-pipe">STORE + CRC32</div>
+        </div>
+        <div class="level-card" data-level="1">
+          <div class="level-head"><span class="level-name">Low / 低</span><span class="level-num">Lv.1</span></div>
+          <div class="level-desc">速度をほぼ落とさず、コスパよく削れる部分だけ一気に削減。</div>
+          <div class="level-pipe">FAST-LZ + RLE</div>
+        </div>
+        <div class="level-card selected" data-level="2">
+          <div class="level-head"><span class="level-name">Medium / 中</span><span class="level-num">Lv.2</span></div>
+          <div class="level-desc">最も一般向けでバランス重視。ZIPより小さく、展開も軽快。</div>
+          <div class="level-pipe">Solid + LZSS + rANS</div>
+        </div>
+        <div class="level-card" data-level="3">
+          <div class="level-head"><span class="level-name">High / 高</span><span class="level-num">Lv.3</span></div>
+          <div class="level-desc">展開にやや時間はかかるが実用域。BWTと最適LZが自動競合。</div>
+          <div class="level-pipe">WTX/Delta + BWT vs OptLZ</div>
+        </div>
+        <div class="level-card" data-level="4">
+          <div class="level-head"><span class="level-name">Xhigh / 超高</span><span class="level-num">Lv.4</span></div>
+          <div class="level-desc">一般向けには重いが、高次文脈予測で大きく圧縮。</div>
+          <div class="level-pipe">WTX + PPM-5 + Range</div>
+        </div>
+        <div class="level-card lvl-max" data-level="5">
+          <div class="level-head"><span class="level-name">MAX / 最高</span><span class="level-num">Lv.5</span></div>
+          <div class="level-desc">展開時間を一切度外視し、ビット単位のオンライン学習で極限圧縮。</div>
+          <div class="level-pipe">WTX + 9-Model CM + SSE</div>
+        </div>
       </div>
 
-      <!-- パーティクル＆光リング用レイヤー -->
-      <div class="fx-layer" id="fxLayer"></div>
-    </main>
-
-    <!-- フッター：現在の工程ガイド -->
-    <footer class="footer-guide">
-      <div class="step-info">
-        <div class="step-dots" id="stepDots"></div>
-        <span class="step-label" id="stepLabel">基板をセット</span>
+      <div class="options-row">
+        <label class="opt-check"><input type="checkbox" id="optSolid" checked> スマート・ソリッド結合 (類似度ソート)</label>
+        <label class="opt-check"><input type="checkbox" id="optPrefilter" checked> コンテンツ認識プリフィルタ (WTX / Delta)</label>
+        <label class="opt-check"><input type="checkbox" id="optVerify" checked> 圧縮後に即時展開テスト (CRC32完全検証)</label>
+        <div style="display:flex;align-items:center;gap:6px;margin-left:auto;">
+          <span style="font-size:12px;color:var(--text-muted);">出力名:</span>
+          <input type="text" id="archiveName" class="input-text" value="archive.qrk">
+        </div>
       </div>
-      <div class="key-hint">
-        <span class="kbd">Space</span> / <span class="kbd">Enter</span> でも作業できます
+
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" id="btnCompress" disabled>QUARK (.qrk) に圧縮する</button>
+        <button class="btn btn-danger hidden" id="btnCancelComp">キャンセル</button>
       </div>
-    </footer>
-  </div>
 
-  <script>
-    /**
-     * 無心・組み立て作業シミュレーター
-     * 外部ライブラリ不要・単一HTML完結
-     */
-    (function () {
-      'use strict';
+      <div class="progress-wrap" id="compProgress">
+        <div class="progress-top">
+          <span id="compProgText">準備中...</span>
+          <span id="compProgPct">0%</span>
+        </div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill" id="compProgBar"></div></div>
+      </div>
+    </div>
 
-      /* =========================================
-         1. Web Audio API 効果音エンジン
-         ========================================= */
-      class SoundEngine {
-        constructor() {
-          this.ctx = null;
-          this.muted = false;
+    <div class="card hidden" id="compResultCard">
+      <div class="card-title">
+        <span>圧縮結果</span>
+        <span class="badge" id="compVerifyBadge">VERIFIED</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box"><div class="stat-label">元のサイズ</div><div class="stat-val" id="resOrigSize">-</div></div>
+        <div class="stat-box"><div class="stat-label">.qrk サイズ</div><div class="stat-val accent" id="resCompSize">-</div></div>
+        <div class="stat-box"><div class="stat-label">削減率 / 圧縮比</div><div class="stat-val good" id="resRatio">-</div></div>
+        <div class="stat-box"><div class="stat-label">処理時間 / 速度</div><div class="stat-val" id="resTime">-</div></div>
+      </div>
+      <div class="chip-row" id="resAlgoChips"></div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" id="btnDownloadQrk">.qrk ファイルをダウンロード</button>
+        <button class="btn" id="btnSendToExtract">そのまま展開タブで検証・閲覧する</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== EXTRACT TAB ==================== -->
+  <section class="panel" id="panel-extract">
+    <div class="card">
+      <div class="card-title"><span>.qrk アーカイブを読み込む</span></div>
+      <div class="dropzone" id="extDropzone">
+        <div class="dropzone-main">ここに .qrk ファイルをドロップ</div>
+        <div class="dropzone-sub">ヘッダとファイル一覧を即座に解析し、展開・プレビュー・保存できます</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btnPickQrk">.qrk ファイルを選択</button>
+        <input type="file" id="inputQrk" accept=".qrk,application/octet-stream" class="hidden">
+      </div>
+    </div>
+
+    <div class="card hidden" id="extInfoCard">
+      <div class="card-title">
+        <span id="extFileName">archive.qrk</span>
+        <span class="badge" id="extLevelBadge">Lv.2</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box"><div class="stat-label">ファイル数</div><div class="stat-val" id="extCount">-</div></div>
+        <div class="stat-box"><div class="stat-label">アーカイブ容量</div><div class="stat-val accent" id="extArchiveSize">-</div></div>
+        <div class="stat-box"><div class="stat-label">展開後合計</div><div class="stat-val" id="extOrigTotal">-</div></div>
+        <div class="stat-box"><div class="stat-label">展開時間 / 検証</div><div class="stat-val good" id="extStatus">未展開</div></div>
+      </div>
+
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" id="btnDecompress">すべて展開する (CRC32検証)</button>
+        <button class="btn btn-danger hidden" id="btnCancelExt">キャンセル</button>
+        <button class="btn hidden" id="btnSaveAllZip">展開済みを一括保存 (.zip 無圧縮)</button>
+        <button class="btn hidden" id="btnSaveToDir">フォルダへ直接書き出し</button>
+      </div>
+
+      <div class="progress-wrap" id="extProgress">
+        <div class="progress-top">
+          <span id="extProgText">展開中...</span>
+          <span id="extProgPct">0%</span>
+        </div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill" id="extProgBar"></div></div>
+      </div>
+
+      <div class="file-list" id="extFileList" style="max-height:300px;"></div>
+      <div class="preview-box" id="extPreview"></div>
+    </div>
+  </section>
+
+  <!-- ==================== BENCHMARK TAB ==================== -->
+  <section class="panel" id="panel-bench">
+    <div class="card">
+      <div class="card-title"><span>全6レベル + DEFLATE (ZIP相当) 実測ベンチマーク</span></div>
+      <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">
+        現在「圧縮」タブに入っているファイル（空の場合は内蔵のHTML/JS/JSON/日本語テキスト混合データセット）を使い、QUARK Lv.0〜Lv.5 とブラウザ標準の DEFLATE (ZIP/gzip相当) の圧縮サイズ・圧縮時間・展開時間・完全一致検証を実測比較します。
+      </p>
+      <div class="options-row" style="margin-top:0;padding-top:0;border-top:none;">
+        <label class="opt-check"><input type="checkbox" id="benchIncludeMax" checked> Lv.5 MAX も計測する (256KB超のデータは時間がかかります)</label>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btnRunBench">ベンチマークを開始</button>
+        <button class="btn" id="btnRunSelfTest">全エッジケース完全可逆セルフテスト</button>
+        <button class="btn btn-danger hidden" id="btnCancelBench">中止</button>
+      </div>
+
+      <div class="progress-wrap" id="benchProgress">
+        <div class="progress-top">
+          <span id="benchProgText">計測中...</span>
+          <span id="benchProgPct">0%</span>
+        </div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill" id="benchProgBar"></div></div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:14px;">
+        <table id="benchTable" class="hidden">
+          <thead>
+            <tr>
+              <th>方式 / レベル</th>
+              <th>圧縮後サイズ</th>
+              <th>元比 (%)</th>
+              <th class="bar-cell">視覚比較</th>
+              <th>圧縮時間</th>
+              <th>展開時間</th>
+              <th>完全一致</th>
+            </tr>
+          </thead>
+          <tbody id="benchBody"></tbody>
+        </table>
+      </div>
+      <div class="preview-box" id="selfTestLog"></div>
+    </div>
+  </section>
+
+  <!-- ==================== DOWNLOADS TAB ==================== -->
+  <section class="panel" id="panel-downloads">
+    <div class="card">
+      <div class="card-title">
+        <span>ダウンロード・配布ハブ</span>
+        <span class="badge">拡張対応</span>
+      </div>
+      <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">
+        QUARK 関連ファイルやツールをこのサイトから直接ダウンロードできます。今後追加するツール・CLI・アーカイブも <code class="mono">DOWNLOAD_CATALOG</code> 配列に項目を足すだけでそのまま公開できます。
+      </p>
+      <div class="dl-grid" id="dlGrid"></div>
+      <div class="note">
+        将来的にこのサイトへ CLI ツール・Python版・各種データパックを追加する場合、HTML内の <code class="mono">DOWNLOAD_CATALOG</code> にエントリを追加するだけでカードとダウンロード機能が自動生成されます。
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ============================================================================
+ *  QUARK (.qrk) v1.0 CORE ENGINE
+ *  Self-contained function so it runs identically in Web Worker OR main thread,
+ *  and can be exported cleanly as standalone quark-engine.js.
+ * ============================================================================ */
+function createQuarkEngine() {
+  'use strict';
+
+  const MAGIC = [0x51, 0x52, 0x4B, 0x01]; // "QRK\x01"
+  const LEVEL_NAMES = ['None', 'Low', 'Medium', 'High', 'Xhigh', 'MAX'];
+  const ALGO_NAMES = {
+    0: 'STORE',
+    1: 'FAST_LZ_RLE',
+    2: 'LZSS_RANS',
+    3: 'BWT_MTF_ARI',
+    4: 'OPT_LZ_ARI',
+    5: 'PPM_5',
+    6: 'CM_MAX'
+  };
+  const FILTER_NAMES = {
+    0: 'NONE',
+    1: 'DELTA1',
+    2: 'DELTA2',
+    3: 'DELTA4',
+    4: 'WTX',
+    5: 'DELTA3'
+  };
+
+  // ---------- Byte Buffer Builder ----------
+  class ByteWriter {
+    constructor(cap = 1024) {
+      this.buf = new Uint8Array(cap);
+      this.len = 0;
+    }
+    ensure(add) {
+      const need = this.len + add;
+      if (need <= this.buf.length) return;
+      let cap = this.buf.length * 2;
+      while (cap < need) cap *= 2;
+      const nb = new Uint8Array(cap);
+      nb.set(this.buf.subarray(0, this.len));
+      this.buf = nb;
+    }
+    push(b) {
+      if (this.len >= this.buf.length) this.ensure(1);
+      this.buf[this.len++] = b & 0xFF;
+    }
+    pushBytes(arr) {
+      this.ensure(arr.length);
+      this.buf.set(arr, this.len);
+      this.len += arr.length;
+    }
+    pushU32LE(v) {
+      this.ensure(4);
+      const b = this.buf;
+      b[this.len++] = v & 0xFF;
+      b[this.len++] = (v >>> 8) & 0xFF;
+      b[this.len++] = (v >>> 16) & 0xFF;
+      b[this.len++] = (v >>> 24) & 0xFF;
+    }
+    pushVarInt(n) {
+      let v = Math.floor(Math.max(0, n));
+      while (v >= 0x80) {
+        this.push((v % 128) | 0x80);
+        v = Math.floor(v / 128);
+      }
+      this.push(v & 0x7F);
+    }
+    toUint8Array() {
+      return this.buf.slice(0, this.len);
+    }
+  }
+
+  class ByteReader {
+    constructor(u8, offset = 0) {
+      this.buf = u8;
+      this.pos = offset;
+    }
+    readU8() {
+      if (this.pos >= this.buf.length) throw new Error('Unexpected EOF');
+      return this.buf[this.pos++];
+    }
+    readU32LE() {
+      if (this.pos + 4 > this.buf.length) throw new Error('Unexpected EOF');
+      const b = this.buf, p = this.pos;
+      this.pos += 4;
+      return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
+    }
+    readVarInt() {
+      let res = 0, mult = 1;
+      for (let i = 0; i < 9; i++) {
+        const b = this.readU8();
+        res += (b & 0x7F) * mult;
+        if ((b & 0x80) === 0) return res;
+        mult *= 128;
+      }
+      throw new Error('Invalid VarInt');
+    }
+    readBytes(len) {
+      if (this.pos + len > this.buf.length) throw new Error('Unexpected EOF');
+      const sub = this.buf.subarray(this.pos, this.pos + len);
+      this.pos += len;
+      return sub;
+    }
+  }
+
+  // ---------- CRC32 ----------
+  const CRC_TABLE = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    CRC_TABLE[i] = c >>> 0;
+  }
+  function crc32Update(crc, u8) {
+    let c = crc ^ 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) {
+      c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  // ---------- UTF-8 Helpers ----------
+  const utf8Enc = new TextEncoder();
+  const utf8Dec = new TextDecoder();
+
+  // ---------- Entropy & Content Detection ----------
+  function computeEntropy(u8) {
+    const n = u8.length;
+    if (n === 0) return 0;
+    const step = n > 65536 ? Math.floor(n / 32768) : 1;
+    const freq = new Uint32Array(256);
+    let cnt = 0;
+    for (let i = 0; i < n; i += step) {
+      freq[u8[i]]++;
+      cnt++;
+    }
+    let h = 0;
+    for (let i = 0; i < 256; i++) {
+      if (freq[i] > 0) {
+        const p = freq[i] / cnt;
+        h -= p * Math.log2(p);
+      }
+    }
+    return h;
+  }
+
+  function detectFileType(path, u8) {
+    const ext = (path.split('.').pop() || '').toLowerCase();
+    const compExts = new Set(['zip','gz','bz2','xz','7z','rar','zst','qrk','jpg','jpeg','png','webp','avif','gif','mp4','webm','mp3','aac','ogg','opus','woff2','pdf']);
+    const codeExts = new Set(['html','htm','js','mjs','ts','tsx','jsx','css','scss','json','xml','svg','py','c','cpp','h','hpp','java','rs','go','sh','sql','yaml','yml','toml','ini']);
+    const textExts = new Set(['txt','md','csv','tsv','log','rtf','srt','vtt']);
+    const ent = computeEntropy(u8);
+    if (compExts.has(ext) && ent > 7.55) return { kind: 'compressed', ext, entropy: ent };
+    if (ent > 7.90 && u8.length >= 256) return { kind: 'compressed', ext, entropy: ent };
+    if (codeExts.has(ext)) return { kind: 'code', ext, entropy: ent };
+    if (textExts.has(ext)) return { kind: 'text', ext, entropy: ent };
+    // Heuristic text check
+    const sampleLen = Math.min(u8.length, 4096);
+    let printable = 0, zeros = 0;
+    for (let i = 0; i < sampleLen; i++) {
+      const b = u8[i];
+      if (b === 0) zeros++;
+      if ((b >= 32 && b <= 126) || b === 9 || b === 10 || b === 13 || b >= 128) printable++;
+    }
+    if (sampleLen > 0 && zeros === 0 && printable / sampleLen > 0.94) {
+      return { kind: 'text', ext, entropy: ent };
+    }
+    return { kind: 'binary', ext, entropy: ent };
+  }
+
+  // ---------- Smart Similarity Sort for Solid Archiving ----------
+  function computeSketch(u8) {
+    const vec = new Float32Array(64);
+    const n = u8.length;
+    if (n < 2) return vec;
+    const step = n > 16384 ? Math.floor(n / 8192) : 1;
+    let sum = 0;
+    for (let i = 0; i < n - 1; i += step) {
+      const h = ((u8[i] * 31 + u8[i + 1]) & 63);
+      vec[h] += 1;
+      sum += 1;
+    }
+    if (sum > 0) {
+      let norm = 0;
+      for (let i = 0; i < 64; i++) norm += vec[i] * vec[i];
+      const inv = 1 / Math.sqrt(norm || 1);
+      for (let i = 0; i < 64; i++) vec[i] *= inv;
+    }
+    return vec;
+  }
+
+  function smartSortFiles(files) {
+    if (files.length <= 2) return files.map((f, i) => ({ ...f, origIndex: i }));
+    const enriched = files.map((f, i) => {
+      const info = detectFileType(f.path, f.data);
+      return { ...f, origIndex: i, info, sketch: computeSketch(f.data) };
+    });
+    // Group by kind then extension
+    const groups = new Map();
+    for (const item of enriched) {
+      const key = item.info.kind === 'compressed' ? 'ZZ_COMPRESSED' : (item.info.kind + ':' + item.info.ext);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    const keys = Array.from(groups.keys()).sort();
+    const ordered = [];
+    for (const key of keys) {
+      const grp = groups.get(key);
+      if (grp.length <= 2) {
+        ordered.push(...grp);
+        continue;
+      }
+      // Greedy nearest-neighbor by cosine similarity
+      const used = new Uint8Array(grp.length);
+      let cur = 0;
+      used[0] = 1;
+      ordered.push(grp[0]);
+      for (let step = 1; step < grp.length; step++) {
+        let bestIdx = -1, bestSim = -2;
+        const sv = grp[cur].sketch;
+        for (let j = 0; j < grp.length; j++) {
+          if (used[j]) continue;
+          const tv = grp[j].sketch;
+          let dot = 0;
+          for (let k = 0; k < 64; k++) dot += sv[k] * tv[k];
+          if (dot > bestSim) { bestSim = dot; bestIdx = j; }
         }
+        used[bestIdx] = 1;
+        ordered.push(grp[bestIdx]);
+        cur = bestIdx;
+      }
+    }
+    return ordered;
+  }
 
-        init() {
-          if (!this.ctx) {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) {
-              this.ctx = new AudioCtx();
+  // ---------- Prefilters: Delta-1/2/3/4 & WTX (Reversible Word/Token Transform) ----------
+  function deltaEncode(src, stride) {
+    const n = src.length;
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const prev = i >= stride ? src[i - stride] : 0;
+      out[i] = (src[i] - prev) & 0xFF;
+    }
+    return out;
+  }
+  function deltaDecode(src, stride) {
+    const n = src.length;
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const prev = i >= stride ? out[i - stride] : 0;
+      out[i] = (src[i] + prev) & 0xFF;
+    }
+    return out;
+  }
+
+  function wtxEncode(src) {
+    const n = src.length;
+    if (n < 256) return null;
+    const freq = new Uint32Array(256);
+    for (let i = 0; i < n; i++) freq[src[i]]++;
+
+    // Pick least frequent byte as ESC
+    let escByte = 0, minFreq = 0xFFFFFFFF;
+    for (let b = 0; b < 256; b++) {
+      if (freq[b] < minFreq) { minFreq = freq[b]; escByte = b; }
+    }
+    // Collect completely unused bytes for zero-cost 1-byte direct tokens
+    const unused = [];
+    for (let b = 0; b < 256; b++) {
+      if (freq[b] === 0 && b !== escByte) {
+        unused.push(b);
+        if (unused.length >= 112) break;
+      }
+    }
+    // Extract frequent multi-byte word/indent/syntax tokens
+    const counts = new Map();
+    const isIdent = (b) => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b === 95 || b === 45;
+    let i = 0;
+    const scanLimit = Math.min(n, 400000);
+    while (i < scanLimit) {
+      const b = src[i];
+      if (isIdent(b)) {
+        let j = i + 1;
+        while (j < scanLimit && j - i < 20 && isIdent(src[j])) j++;
+        const len = j - i;
+        if (len >= 3) {
+          // Include trailing space/colon/quote if helpful
+          let key = '';
+          for (let k = i; k < j; k++) key += String.fromCharCode(src[k]);
+          counts.set(key, (counts.get(key) || 0) + 1);
+          if (j < scanLimit && (src[j] === 32 || src[j] === 40 || src[j] === 46 || src[j] === 58)) {
+            const key2 = key + String.fromCharCode(src[j]);
+            counts.set(key2, (counts.get(key2) || 0) + 1);
+          }
+        }
+        i = j;
+      } else if (b === 32 || b === 9) {
+        let j = i + 1;
+        while (j < scanLimit && j - i < 16 && src[j] === b) j++;
+        if (j - i >= 2) {
+          let key = '';
+          for (let k = i; k < j; k++) key += String.fromCharCode(src[k]);
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        i = j;
+      } else {
+        // Common 2-3 byte punctuation/tag sequences
+        if (i + 2 <= scanLimit) {
+          const b1 = src[i + 1];
+          if (b < 128 && b1 < 128 && !isIdent(b)) {
+            const k2 = String.fromCharCode(b, b1);
+            counts.set(k2, (counts.get(k2) || 0) + 1);
+            if (i + 3 <= scanLimit && src[i + 2] < 128) {
+              const k3 = k2 + String.fromCharCode(src[i + 2]);
+              counts.set(k3, (counts.get(k3) || 0) + 1);
             }
           }
-          if (this.ctx && this.ctx.state === 'suspended') {
-            this.ctx.resume();
+        }
+        i++;
+      }
+    }
+
+    // Score candidates
+    const cands = [];
+    for (const [str, cnt] of counts) {
+      if (cnt < 3) continue;
+      const len = str.length;
+      if (len < 2 || len > 24) continue;
+      const save1 = cnt * (len - 1) - (len + 2);
+      if (save1 > 12) cands.push({ str, cnt, len, save1 });
+    }
+    cands.sort((a, b) => b.save1 - a.save1);
+
+    const tokens1 = [];
+    const tokens2 = [];
+    const picked = new Set();
+    for (const c of cands) {
+      if (picked.has(c.str)) continue;
+      if (tokens1.length < unused.length) {
+        tokens1.push(c.str);
+        picked.add(c.str);
+      } else if (tokens2.length < 180) {
+        const save2 = c.cnt * (c.len - 2) - (c.len + 2);
+        if (c.len >= 3 && save2 > 18) {
+          tokens2.push(c.str);
+          picked.add(c.str);
+        }
+      }
+      if (tokens1.length >= unused.length && tokens2.length >= 180) break;
+    }
+
+    const totalTokens = tokens1.length + tokens2.length;
+    if (totalTokens < 4) return null;
+
+    // Build prefix lookup table keyed by first 2 bytes
+    const prefixMap = new Map();
+    const allTokenBytes = [];
+    for (let t = 0; t < totalTokens; t++) {
+      const s = t < tokens1.length ? tokens1[t] : tokens2[t - tokens1.length];
+      const arr = new Uint8Array(s.length);
+      for (let k = 0; k < s.length; k++) arr[k] = s.charCodeAt(k);
+      allTokenBytes.push(arr);
+      const pk = (arr[0] << 8) | arr[1];
+      if (!prefixMap.has(pk)) prefixMap.set(pk, []);
+      prefixMap.get(pk).push({ idx: t, bytes: arr });
+    }
+    for (const list of prefixMap.values()) {
+      list.sort((a, b) => b.bytes.length - a.bytes.length);
+    }
+
+    const w = new ByteWriter(Math.floor(n * 0.85) + 512);
+    const num1 = tokens1.length;
+    const num2 = tokens2.length;
+    w.push(escByte);
+    w.push(num1);
+    for (let t = 0; t < num1; t++) w.push(unused[t]);
+    w.push(num2);
+    for (let t = 0; t < totalTokens; t++) {
+      const tb = allTokenBytes[t];
+      w.push(tb.length);
+      w.pushBytes(tb);
+    }
+
+    let pos = 0;
+    while (pos < n) {
+      let matched = -1, mlen = 0;
+      if (pos + 1 < n) {
+        const list = prefixMap.get((src[pos] << 8) | src[pos + 1]);
+        if (list) {
+          for (let j = 0; j < list.length; j++) {
+            const tb = list[j].bytes;
+            const tl = tb.length;
+            if (pos + tl <= n) {
+              let ok = true;
+              for (let k = 2; k < tl; k++) {
+                if (src[pos + k] !== tb[k]) { ok = false; break; }
+              }
+              if (ok) { matched = list[j].idx; mlen = tl; break; }
+            }
           }
         }
-
-        // わずかなピッチの揺らぎ（耳障り防止）
-        jitter(base, range = 0.06) {
-          return base * (1 + (Math.random() * 2 - 1) * range);
+      }
+      if (matched >= 0) {
+        if (matched < num1) {
+          w.push(unused[matched]);
+        } else {
+          w.push(escByte);
+          w.push((matched - num1) + 1);
         }
-
-        // パーツがハマる「カチッ」「パチッ」
-        playSnap(stepIndex = 0) {
-          if (this.muted) return;
-          this.init();
-          if (!this.ctx) return;
-
-          const now = this.ctx.currentTime;
-          const baseFreq = 520 + stepIndex * 90;
-
-          // 短いクリック音（三角波＋ピッチドロップ）
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(this.jitter(baseFreq * 1.4), now);
-          osc.frequency.exponentialRampToValueAtTime(this.jitter(baseFreq * 0.55), now + 0.045);
-
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.linearRampToValueAtTime(0.22, now + 0.005);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.06);
-
-          // プラスチック風の微細な高音クリック
-          const hiOsc = this.ctx.createOscillator();
-          const hiGain = this.ctx.createGain();
-          hiOsc.type = 'sine';
-          hiOsc.frequency.setValueAtTime(this.jitter(1900 + stepIndex * 180), now);
-          hiGain.gain.setValueAtTime(0.09, now);
-          hiGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
-
-          hiOsc.connect(hiGain);
-          hiGain.connect(this.ctx.destination);
-          hiOsc.start(now);
-          hiOsc.stop(now + 0.025);
+        pos += mlen;
+      } else {
+        const b = src[pos++];
+        if (b === escByte) {
+          w.push(escByte);
+          w.push(0);
+        } else {
+          w.push(b);
         }
+      }
+    }
+    const out = w.toUint8Array();
+    if (out.length >= Math.floor(n * 0.94)) return null;
+    return out;
+  }
 
-        // ネジを締める「キュッ」
-        playScrew(count = 0) {
-          if (this.muted) return;
-          this.init();
-          if (!this.ctx) return;
-
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-
-          osc.type = 'sine';
-          const startFreq = this.jitter(360 + count * 45);
-          osc.frequency.setValueAtTime(startFreq, now);
-          osc.frequency.exponentialRampToValueAtTime(startFreq * 2.1, now + 0.075);
-
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.linearRampToValueAtTime(0.18, now + 0.012);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.095);
+  function wtxDecode(src, expectedLen) {
+    const r = new ByteReader(src);
+    const escByte = r.readU8();
+    const num1 = r.readU8();
+    const directMap = new Int16Array(256);
+    directMap.fill(-1);
+    for (let t = 0; t < num1; t++) {
+      const code = r.readU8();
+      directMap[code] = t;
+    }
+    const num2 = r.readU8();
+    const totalTokens = num1 + num2;
+    const tokens = new Array(totalTokens);
+    for (let t = 0; t < totalTokens; t++) {
+      const tl = r.readU8();
+      tokens[t] = r.readBytes(tl);
+    }
+    const out = new Uint8Array(expectedLen);
+    let outPos = 0;
+    while (r.pos < src.length) {
+      const b = r.readU8();
+      if (b === escByte) {
+        const nx = r.readU8();
+        if (nx === 0) {
+          out[outPos++] = escByte;
+        } else {
+          const tok = tokens[num1 + nx - 1];
+          out.set(tok, outPos);
+          outPos += tok.length;
         }
-
-        // ダンボールを閉じる「パタン」
-        playBoxFold() {
-          if (this.muted) return;
-          this.init();
-          if (!this.ctx) return;
-
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(this.jitter(190), now);
-          osc.frequency.exponentialRampToValueAtTime(75, now + 0.08);
-
-          gain.gain.setValueAtTime(0.24, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.095);
+      } else {
+        const tid = directMap[b];
+        if (tid >= 0) {
+          const tok = tokens[tid];
+          out.set(tok, outPos);
+          outPos += tok.length;
+        } else {
+          out[outPos++] = b;
         }
+      }
+    }
+    if (outPos !== expectedLen) throw new Error('WTX decode length mismatch: ' + outPos + ' vs ' + expectedLen);
+    return out;
+  }
 
-        // テープを貼る「スーッ」
-        playTape() {
-          if (this.muted) return;
-          this.init();
-          if (!this.ctx) return;
+  function choosePrefilter(data, info, level) {
+    if (data.length < 128 || info.kind === 'compressed') return { filterId: 0, data };
+    const baseH = info.entropy;
+    let bestId = 0, bestData = data, bestScore = baseH * data.length;
 
-          const now = this.ctx.currentTime;
-          const bufferSize = Math.floor(this.ctx.sampleRate * 0.11);
-          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let i = 0; i < bufferSize; i++) {
-            data[i] = (Math.random() * 2 - 1) * 0.6;
+    // Try WTX on text/code for High+ levels
+    if (level >= 3 && (info.kind === 'code' || info.kind === 'text')) {
+      const wtx = wtxEncode(data);
+      if (wtx) {
+        const wh = computeEntropy(wtx);
+        const wScore = wh * wtx.length;
+        if (wScore < bestScore * 0.96) {
+          bestId = 4; bestData = wtx; bestScore = wScore;
+        }
+      }
+    }
+
+    // Try Delta-1/2/3/4 on binary data (or any data if WTX didn't win)
+    if (bestId === 0 && (info.kind === 'binary' || level >= 3)) {
+      const strides = level >= 3 ? [[1, 1], [2, 2], [5, 3], [3, 4]] : [[1, 1], [3, 4]];
+      for (const [fid, stride] of strides) {
+        if (data.length < stride * 16) continue;
+        const d = deltaEncode(data, stride);
+        const dh = computeEntropy(d);
+        const score = dh * d.length;
+        if (score < bestScore * 0.92) {
+          bestId = fid; bestData = d; bestScore = score;
+        }
+      }
+    }
+    return { filterId: bestId, data: bestData };
+  }
+
+  function applyInverseFilter(data, filterId, origSize) {
+    if (filterId === 0) return data.slice();
+    if (filterId === 1) return deltaDecode(data, 1);
+    if (filterId === 2) return deltaDecode(data, 2);
+    if (filterId === 3) return deltaDecode(data, 4);
+    if (filterId === 5) return deltaDecode(data, 3);
+    if (filterId === 4) return wtxDecode(data, origSize);
+    throw new Error('Unknown filterId: ' + filterId);
+  }
+
+  // ---------- ALGO 1: FAST_LZ_RLE (Lv.1 Low, LZ4-style ultra-fast) ----------
+  function fastLzEncode(src) {
+    const n = src.length;
+    if (n < 16) return null;
+    const HASH_BITS = 15;
+    const HASH_SIZE = 1 << HASH_BITS;
+    const head = new Int32Array(HASH_SIZE);
+    head.fill(-1);
+    const out = new ByteWriter(n);
+    let anchor = 0;
+    let i = 0;
+    const limit = n - 5;
+
+    while (i < limit) {
+      const v = (src[i] | (src[i + 1] << 8) | (src[i + 2] << 16) | (src[i + 3] << 24)) >>> 0;
+      const h = (Math.imul(v, 2654435761) >>> (32 - HASH_BITS));
+      const ref = head[h];
+      head[h] = i;
+
+      if (ref >= 0 && (i - ref) <= 65535 &&
+          src[ref] === src[i] && src[ref + 1] === src[i + 1] &&
+          src[ref + 2] === src[i + 2] && src[ref + 3] === src[i + 3]) {
+        let mlen = 4;
+        const maxLen = n - i;
+        while (mlen < maxLen && src[ref + mlen] === src[i + mlen]) mlen++;
+
+        const litLen = i - anchor;
+        const mlCode = mlen - 4;
+        const tok = ((litLen < 15 ? litLen : 15) << 4) | (mlCode < 15 ? mlCode : 15);
+        out.push(tok);
+        if (litLen >= 15) {
+          let rem = litLen - 15;
+          while (rem >= 255) { out.push(255); rem -= 255; }
+          out.push(rem);
+        }
+        if (litLen > 0) out.pushBytes(src.subarray(anchor, i));
+        const off = i - ref;
+        out.push(off & 0xFF);
+        out.push((off >>> 8) & 0xFF);
+        if (mlCode >= 15) {
+          let rem = mlCode - 15;
+          while (rem >= 255) { out.push(255); rem -= 255; }
+          out.push(rem);
+        }
+        i += mlen;
+        anchor = i;
+        if (out.len >= n) return null;
+      } else {
+        i++;
+      }
+    }
+    const lastLit = n - anchor;
+    const tok = (lastLit < 15 ? lastLit : 15) << 4;
+    out.push(tok);
+    if (lastLit >= 15) {
+      let rem = lastLit - 15;
+      while (rem >= 255) { out.push(255); rem -= 255; }
+      out.push(rem);
+    }
+    if (lastLit > 0) out.pushBytes(src.subarray(anchor, n));
+    return out.len < n ? out.toUint8Array() : null;
+  }
+
+  function fastLzDecode(src, expectedLen) {
+    const out = new Uint8Array(expectedLen);
+    let ip = 0, op = 0;
+    const slen = src.length;
+    while (ip < slen) {
+      const tok = src[ip++];
+      let litLen = tok >>> 4;
+      if (litLen === 15) {
+        let b;
+        do { b = src[ip++]; litLen += b; } while (b === 255);
+      }
+      if (litLen > 0) {
+        out.set(src.subarray(ip, ip + litLen), op);
+        ip += litLen;
+        op += litLen;
+      }
+      if (ip >= slen) break;
+      const off = src[ip] | (src[ip + 1] << 8);
+      ip += 2;
+      let mlen = (tok & 0x0F) + 4;
+      if ((tok & 0x0F) === 15) {
+        let b;
+        do { b = src[ip++]; mlen += b; } while (b === 255);
+      }
+      let ref = op - off;
+      for (let k = 0; k < mlen; k++) out[op++] = out[ref++];
+    }
+    if (op !== expectedLen) throw new Error('FAST_LZ decode length mismatch');
+    return out;
+  }
+
+  // ---------- rANS Order-0 Entropy Coder (12-bit scale, M=4096, RANS_L=1<<22) ----------
+  function ransEncodeBytes(data) {
+    const n = data.length;
+    const w = new ByteWriter(n + 128);
+    w.pushVarInt(n);
+    if (n === 0) return w.toUint8Array();
+
+    const M = 4096;
+    const RANS_L = 1 << 22;
+    const counts = new Uint32Array(256);
+    for (let i = 0; i < n; i++) counts[data[i]]++;
+    const nz = [];
+    for (let s = 0; s < 256; s++) if (counts[s] > 0) nz.push(s);
+
+    if (nz.length === 1) {
+      w.push(1); // single-symbol mode
+      w.push(nz[0]);
+      return w.toUint8Array();
+    }
+
+    const F = new Uint16Array(256);
+    let used = 0;
+    for (let k = 0; k < nz.length; k++) {
+      const s = nz[k];
+      const f = Math.max(1, Math.floor((counts[s] * M) / n));
+      F[s] = f;
+      used += f;
+    }
+    let diff = M - used;
+    if (diff > 0) {
+      let best = nz[0];
+      for (let k = 1; k < nz.length; k++) if (counts[nz[k]] > counts[best]) best = nz[k];
+      F[best] += diff;
+    } else if (diff < 0) {
+      const sorted = nz.slice().sort((a, b) => F[b] - F[a]);
+      let idx = 0;
+      while (diff < 0) {
+        const s = sorted[idx % sorted.length];
+        if (F[s] > 1) { F[s]--; diff++; }
+        idx++;
+      }
+    }
+
+    const C = new Uint16Array(256);
+    let acc = 0;
+    for (let s = 0; s < 256; s++) { C[s] = acc; acc += F[s]; }
+
+    // Write rANS header: mode 2 + 32-byte bitmask + VarInt freq for active symbols
+    const rOut = new ByteWriter(n + 16);
+    let x = RANS_L;
+    for (let i = n - 1; i >= 0; i--) {
+      const s = data[i];
+      const f = F[s];
+      const xMax = f * 262144; // ((RANS_L >> 12) << 8) * f
+      while (x >= xMax) {
+        rOut.push(x & 0xFF);
+        x = Math.floor(x / 256);
+      }
+      x = Math.floor(x / f) * M + (x % f) + C[s];
+    }
+    rOut.push(x & 0xFF);
+    rOut.push((x >>> 8) & 0xFF);
+    rOut.push((x >>> 16) & 0xFF);
+    rOut.push((x >>> 24) & 0xFF);
+
+    const payloadLen = rOut.len;
+    // Estimate header size: 1 + 32 + ~1.5*nz.length
+    if (payloadLen + 33 + nz.length * 2 >= n) {
+      // Raw fallback
+      w.push(0);
+      w.pushBytes(data);
+      return w.toUint8Array();
+    }
+
+    w.push(2); // rANS mode
+    const mask = new Uint8Array(32);
+    for (let k = 0; k < nz.length; k++) mask[nz[k] >>> 3] |= (1 << (nz[k] & 7));
+    w.pushBytes(mask);
+    for (let k = 0; k < nz.length; k++) w.pushVarInt(F[nz[k]] - 1);
+    w.pushVarInt(payloadLen);
+    // Reverse rOut into w
+    w.ensure(payloadLen);
+    const dst = w.buf, src = rOut.buf;
+    let wp = w.len;
+    for (let i = payloadLen - 1; i >= 0; i--) dst[wp++] = src[i];
+    w.len = wp;
+    return w.toUint8Array();
+  }
+
+  function ransDecodeBytes(reader) {
+    const n = reader.readVarInt();
+    if (n === 0) return new Uint8Array(0);
+    const mode = reader.readU8();
+    if (mode === 0) {
+      return reader.readBytes(n).slice();
+    }
+    if (mode === 1) {
+      const b = reader.readU8();
+      const out = new Uint8Array(n);
+      out.fill(b);
+      return out;
+    }
+    const M = 4096;
+    const RANS_L = 1 << 22;
+    const mask = reader.readBytes(32);
+    const F = new Uint16Array(256);
+    const C = new Uint16Array(256);
+    const slotToSym = new Uint8Array(M);
+    let acc = 0;
+    for (let s = 0; s < 256; s++) {
+      if (mask[s >>> 3] & (1 << (s & 7))) {
+        const f = reader.readVarInt() + 1;
+        F[s] = f;
+        C[s] = acc;
+        for (let k = 0; k < f; k++) slotToSym[acc + k] = s;
+        acc += f;
+      }
+    }
+    const payloadLen = reader.readVarInt();
+    const stream = reader.readBytes(payloadLen);
+    let x = ((stream[0] << 24) | (stream[1] << 16) | (stream[2] << 8) | stream[3]) >>> 0;
+    let pos = 4;
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const slot = x & 4095;
+      const s = slotToSym[slot];
+      out[i] = s;
+      x = F[s] * (x >>> 12) + slot - C[s];
+      while (x < RANS_L && pos < payloadLen) {
+        x = ((x << 8) | stream[pos++]) >>> 0;
+      }
+    }
+    return out;
+  }
+
+  // ---------- ALGO 2: LZSS + rANS (Lv.2 Medium) ----------
+  function distToSlot(dist) {
+    const d = dist - 1;
+    if (d < 4) return { slot: d, extraBits: 0, extraVal: 0 };
+    const msb = 31 - Math.clz32(d);
+    const extraBits = msb - 1;
+    const slot = (msb << 1) + ((d >>> extraBits) & 1);
+    const extraVal = d & ((1 << extraBits) - 1);
+    return { slot, extraBits, extraVal };
+  }
+  function slotToDistBase(slot) {
+    if (slot < 4) return { base: slot + 1, extraBits: 0 };
+    const extraBits = (slot >>> 1) - 1;
+    const base = ((2 | (slot & 1)) << extraBits) + 1;
+    return { base, extraBits };
+  }
+
+  function lzssRansEncode(src) {
+    const n = src.length;
+    if (n < 32) return null;
+    const WIN = 65536;
+    const WIN_MASK = WIN - 1;
+    const HASH_SIZE = 32768;
+    const head = new Int32Array(HASH_SIZE);
+    head.fill(-1);
+    const prev = new Int32Array(WIN);
+    prev.fill(-1);
+
+    const hash3 = (p) => (((src[p] << 10) ^ (src[p + 1] << 5) ^ src[p + 2]) & (HASH_SIZE - 1));
+    const insertHash = (p) => {
+      if (p + 2 >= n) return;
+      const h = hash3(p);
+      prev[p & WIN_MASK] = head[h];
+      head[h] = p;
+    };
+    const findMatch = (p, maxChain) => {
+      if (p + 2 >= n) return { len: 0, dist: 0 };
+      const h = hash3(p);
+      let cur = head[h];
+      let bestLen = 2, bestDist = 0;
+      const maxLen = Math.min(258, n - p);
+      let steps = 0;
+      while (cur >= 0 && p - cur <= WIN && steps < maxChain) {
+        if (src[cur + bestLen] === src[p + bestLen] && src[cur] === src[p] && src[cur + 1] === src[p + 1] && src[cur + 2] === src[p + 2]) {
+          let l = 3;
+          while (l < maxLen && src[cur + l] === src[p + l]) l++;
+          if (l > bestLen) {
+            bestLen = l;
+            bestDist = p - cur;
+            if (bestLen >= 128) break;
           }
-
-          const noise = this.ctx.createBufferSource();
-          noise.buffer = buffer;
-
-          const filter = this.ctx.createBiquadFilter();
-          filter.type = 'bandpass';
-          filter.frequency.setValueAtTime(1600, now);
-          filter.frequency.linearRampToValueAtTime(2800, now + 0.11);
-          filter.Q.value = 1.8;
-
-          const gain = this.ctx.createGain();
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.linearRampToValueAtTime(0.14, now + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(this.ctx.destination);
-          noise.start(now);
         }
+        cur = prev[cur & WIN_MASK];
+        steps++;
+      }
+      return bestLen >= 3 ? { len: bestLen, dist: bestDist } : { len: 0, dist: 0 };
+    };
 
-        // スタンプの「ポンッ！」
-        playStamp() {
-          if (this.muted) return;
-          this.init();
-          if (!this.ctx) return;
+    const cmds = new ByteWriter(n >>> 1);
+    const lits = new ByteWriter(n >>> 1);
+    const dSlots = new ByteWriter(n >>> 2);
+    const extraBitsOut = new ByteWriter(n >>> 2);
+    let bitBuf = 0, bitCnt = 0;
+    const pushBits = (val, bits) => {
+      if (bits === 0) return;
+      bitBuf |= (val << bitCnt);
+      bitCnt += bits;
+      while (bitCnt >= 8) {
+        extraBitsOut.push(bitBuf & 0xFF);
+        bitBuf >>>= 8;
+        bitCnt -= 8;
+      }
+    };
 
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
+    let litRun = 0;
+    const flushLits = () => {
+      while (litRun > 0) {
+        const chunk = Math.min(128, litRun);
+        cmds.push(chunk - 1); // 0..127 => 1..128 literals
+        litRun -= chunk;
+      }
+    };
 
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(this.jitter(260), now);
-          osc.frequency.exponentialRampToValueAtTime(88, now + 0.085);
-
-          gain.gain.setValueAtTime(0.28, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.11);
+    let i = 0;
+    while (i < n) {
+      let m = findMatch(i, 20);
+      insertHash(i);
+      // Lazy match check at i + 1
+      if (m.len >= 3 && m.len < 64 && i + 1 < n) {
+        const m2 = findMatch(i + 1, 12);
+        if (m2.len > m.len + 1) {
+          lits.push(src[i]);
+          litRun++;
+          i++;
+          insertHash(i);
+          m = m2;
         }
+      }
+      if (m.len >= 3) {
+        flushLits();
+        // 128..255 => match length 3..130; if > 130, push 255 + extra byte
+        if (m.len <= 129) {
+          cmds.push(128 + (m.len - 3));
+        } else {
+          cmds.push(255);
+          cmds.push(m.len - 130);
+        }
+        const ds = distToSlot(m.dist);
+        dSlots.push(ds.slot);
+        pushBits(ds.extraVal, ds.extraBits);
+        for (let k = 1; k < m.len; k++) insertHash(i + k);
+        i += m.len;
+      } else {
+        lits.push(src[i]);
+        litRun++;
+        i++;
+      }
+    }
+    flushLits();
+    if (bitCnt > 0) extraBitsOut.push(bitBuf & 0xFF);
 
-        // 出荷時の控えめで心地よい「ポロン／ピコン」
-        playComplete() {
-          if (this.muted) return;
-          this.init();
-          if (!this.ctx) return;
+    const out = new ByteWriter(n);
+    out.pushBytes(ransEncodeBytes(cmds.toUint8Array()));
+    out.pushBytes(ransEncodeBytes(lits.toUint8Array()));
+    out.pushBytes(ransEncodeBytes(dSlots.toUint8Array()));
+    const eb = extraBitsOut.toUint8Array();
+    out.pushVarInt(eb.length);
+    out.pushBytes(eb);
+    return out.len < n ? out.toUint8Array() : null;
+  }
 
-          const now = this.ctx.currentTime;
-          const notes = [587.33, 880.0]; // D5 -> A5
+  function lzssRansDecode(src, expectedLen) {
+    const r = new ByteReader(src);
+    const cmds = ransDecodeBytes(r);
+    const lits = ransDecodeBytes(r);
+    const dSlots = ransDecodeBytes(r);
+    const ebLen = r.readVarInt();
+    const eb = r.readBytes(ebLen);
 
-          notes.forEach((freq, idx) => {
-            const t = now + idx * 0.065;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
+    let bitBuf = 0, bitCnt = 0, ebPos = 0;
+    const readBits = (bits) => {
+      if (bits === 0) return 0;
+      while (bitCnt < bits) {
+        bitBuf |= (ebPos < ebLen ? eb[ebPos++] : 0) << bitCnt;
+        bitCnt += 8;
+      }
+      const val = bitBuf & ((1 << bits) - 1);
+      bitBuf >>>= bits;
+      bitCnt -= bits;
+      return val;
+    };
 
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(this.jitter(freq, 0.015), t);
+    const out = new Uint8Array(expectedLen);
+    let op = 0, lp = 0, dp = 0, cp = 0;
+    while (cp < cmds.length) {
+      const c = cmds[cp++];
+      if (c < 128) {
+        const cnt = c + 1;
+        out.set(lits.subarray(lp, lp + cnt), op);
+        lp += cnt;
+        op += cnt;
+      } else {
+        let mlen = (c === 255) ? (130 + cmds[cp++]) : (c - 128 + 3);
+        const slot = dSlots[dp++];
+        const info = slotToDistBase(slot);
+        const dist = info.base + readBits(info.extraBits);
+        let ref = op - dist;
+        for (let k = 0; k < mlen; k++) out[op++] = out[ref++];
+      }
+    }
+    if (op !== expectedLen) throw new Error('LZSS_RANS decode mismatch: ' + op + ' vs ' + expectedLen);
+    return out;
+  }
 
-            gain.gain.setValueAtTime(0.001, t);
-            gain.gain.linearRampToValueAtTime(0.13, t + 0.01);
-            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+  // ---------- PAQ-Style 32-bit Bitwise Arithmetic Coder ----------
+  class BitAriEnc {
+    constructor(cap = 1024) {
+      this.x1 = 0;
+      this.x2 = 0xFFFFFFFF;
+      this.out = new ByteWriter(cap);
+    }
+    encode(bit, p) { // p in 1..4095 = P(bit === 1) * 4096
+      const mid = (this.x1 + Math.floor(((this.x2 - this.x1) * p) / 4096)) >>> 0;
+      if (bit) this.x2 = mid;
+      else this.x1 = (mid + 1) >>> 0;
+      while (((this.x1 ^ this.x2) & 0xFF000000) === 0) {
+        this.out.push((this.x2 >>> 24) & 0xFF);
+        this.x1 = (this.x1 << 8) >>> 0;
+        this.x2 = ((this.x2 << 8) | 0xFF) >>> 0;
+      }
+    }
+    finish() {
+      this.out.push((this.x1 >>> 24) & 0xFF);
+      this.out.push((this.x1 >>> 16) & 0xFF);
+      this.out.push((this.x1 >>> 8) & 0xFF);
+      this.out.push(this.x1 & 0xFF);
+      return this.out.toUint8Array();
+    }
+  }
 
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(t);
-            osc.stop(t + 0.24);
+  class BitAriDec {
+    constructor(u8, offset = 0) {
+      this.buf = u8;
+      this.pos = offset;
+      this.x1 = 0;
+      this.x2 = 0xFFFFFFFF;
+      this.x = 0;
+      for (let i = 0; i < 4; i++) {
+        this.x = ((this.x << 8) | (this.pos < this.buf.length ? this.buf[this.pos++] : 0)) >>> 0;
+      }
+    }
+    decode(p) {
+      const mid = (this.x1 + Math.floor(((this.x2 - this.x1) * p) / 4096)) >>> 0;
+      let bit;
+      if (this.x <= mid) {
+        bit = 1;
+        this.x2 = mid;
+      } else {
+        bit = 0;
+        this.x1 = (mid + 1) >>> 0;
+      }
+      while (((this.x1 ^ this.x2) & 0xFF000000) === 0) {
+        this.x1 = (this.x1 << 8) >>> 0;
+        this.x2 = ((this.x2 << 8) | 0xFF) >>> 0;
+        this.x = ((this.x << 8) | (this.pos < this.buf.length ? this.buf[this.pos++] : 0)) >>> 0;
+      }
+      return bit;
+    }
+  }
+
+  // ---------- LZMA-Style Multi-Symbol Range Coder (for PPM-5) ----------
+  class RangeEnc {
+    constructor(cap = 1024) {
+      this.low = 0;
+      this.range = 0xFFFFFFFF;
+      this.cache = 0;
+      this.cacheSize = 1;
+      this.out = new ByteWriter(cap);
+    }
+    shiftLow() {
+      const lowHi = Math.floor(this.low / 0x100000000);
+      const low32 = this.low >>> 0;
+      if (low32 < 0xFF000000 || lowHi > 0) {
+        let temp = this.cache;
+        do {
+          this.out.push((temp + lowHi) & 0xFF);
+          temp = 0xFF;
+        } while (--this.cacheSize !== 0);
+        this.cache = (low32 >>> 24) & 0xFF;
+      }
+      this.cacheSize++;
+      this.low = (low32 & 0x00FFFFFF) * 256;
+    }
+    encode(cum, freq, total) {
+      const step = Math.floor(this.range / total);
+      this.low += cum * step;
+      this.range = (freq * step) >>> 0;
+      while (this.range < 0x01000000) {
+        this.range = (this.range << 8) >>> 0;
+        this.shiftLow();
+      }
+    }
+    finish() {
+      for (let i = 0; i < 5; i++) this.shiftLow();
+      return this.out.toUint8Array();
+    }
+  }
+
+  class RangeDec {
+    constructor(u8, offset = 0) {
+      this.buf = u8;
+      this.pos = offset + 1; // skip initial 0 cache byte
+      this.range = 0xFFFFFFFF;
+      this.code = 0;
+      this.step = 1;
+      for (let i = 0; i < 4; i++) {
+        this.code = ((this.code << 8) | (this.pos < this.buf.length ? this.buf[this.pos++] : 0)) >>> 0;
+      }
+    }
+    getTarget(total) {
+      this.step = Math.floor(this.range / total);
+      const t = Math.floor(this.code / this.step);
+      return t >= total ? total - 1 : t;
+    }
+    decode(cum, freq) {
+      this.code = (this.code - cum * this.step) >>> 0;
+      this.range = (freq * this.step) >>> 0;
+      while (this.range < 0x01000000) {
+        this.range = (this.range << 8) >>> 0;
+        this.code = ((this.code << 8) | (this.pos < this.buf.length ? this.buf[this.pos++] : 0)) >>> 0;
+      }
+    }
+  }
+
+  // ---------- ALGO 3: SA-IS BWT + MTF + Bijective RLE0 + Context-Split BitAri (Lv.3 High) ----------
+  function sais(s, alphaSize) {
+    const n = s.length;
+    if (n === 1) return Int32Array.of(0);
+    if (n === 2) return s[1] < s[0] ? Int32Array.of(1, 0) : Int32Array.of(0, 1);
+
+    const t = new Uint8Array(n);
+    t[n - 1] = 1;
+    for (let i = n - 2; i >= 0; i--) {
+      if (s[i] < s[i + 1]) t[i] = 1;
+      else if (s[i] === s[i + 1]) t[i] = t[i + 1];
+      else t[i] = 0;
+    }
+    const isLMS = (i) => i > 0 && t[i] === 1 && t[i - 1] === 0;
+
+    const bktSize = new Int32Array(alphaSize);
+    for (let i = 0; i < n; i++) bktSize[s[i]]++;
+    const bktHeads = new Int32Array(alphaSize);
+    const bktTails = new Int32Array(alphaSize);
+    const computeBuckets = () => {
+      let acc = 0;
+      for (let i = 0; i < alphaSize; i++) {
+        bktHeads[i] = acc;
+        acc += bktSize[i];
+        bktTails[i] = acc - 1;
+      }
+    };
+    const induce = (sa) => {
+      computeBuckets();
+      for (let i = 0; i < n; i++) {
+        const j = sa[i] - 1;
+        if (j >= 0 && t[j] === 0) {
+          const c = s[j];
+          sa[bktHeads[c]++] = j;
+        }
+      }
+      computeBuckets();
+      for (let i = n - 1; i >= 0; i--) {
+        const j = sa[i] - 1;
+        if (j >= 0 && t[j] === 1) {
+          const c = s[j];
+          sa[bktTails[c]--] = j;
+        }
+      }
+    };
+
+    const sa = new Int32Array(n);
+    sa.fill(-1);
+    computeBuckets();
+    for (let i = 1; i < n; i++) {
+      if (isLMS(i)) sa[bktTails[s[i]]--] = i;
+    }
+    induce(sa);
+
+    const lmsOrder = [];
+    for (let i = 0; i < n; i++) {
+      if (isLMS(sa[i])) lmsOrder.push(sa[i]);
+    }
+    const lmsCount = lmsOrder.length;
+    const names = new Int32Array((n >> 1) + 2);
+    names.fill(-1);
+
+    let name = 0, prev = -1;
+    for (let i = 0; i < lmsCount; i++) {
+      const pos = lmsOrder[i];
+      let diff = false;
+      if (prev === -1) {
+        diff = true;
+      } else {
+        for (let d = 0; ; d++) {
+          if (s[pos + d] !== s[prev + d] || t[pos + d] !== t[prev + d]) {
+            diff = true; break;
+          }
+          if (d > 0 && (isLMS(pos + d) || isLMS(prev + d))) break;
+        }
+      }
+      if (diff) { name++; prev = pos; }
+      names[pos >> 1] = name - 1;
+    }
+
+    const lmsPos = new Int32Array(lmsCount);
+    const s1 = new Int32Array(lmsCount);
+    let k = 0;
+    for (let i = 1; i < n; i++) {
+      if (isLMS(i)) {
+        lmsPos[k] = i;
+        s1[k] = names[i >> 1];
+        k++;
+      }
+    }
+
+    let sa1;
+    if (name < lmsCount) {
+      sa1 = sais(s1, name);
+    } else {
+      sa1 = new Int32Array(lmsCount);
+      for (let i = 0; i < lmsCount; i++) sa1[s1[i]] = i;
+    }
+
+    sa.fill(-1);
+    computeBuckets();
+    for (let i = lmsCount - 1; i >= 0; i--) {
+      const p = lmsPos[sa1[i]];
+      sa[bktTails[s[p]]--] = p;
+    }
+    induce(sa);
+    return sa;
+  }
+
+  function bwtMtfAriEncode(src) {
+    const n = src.length;
+    if (n < 16) return null;
+    const s = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) s[i] = src[i] + 1;
+    s[n] = 0;
+    const sa = sais(s, 257);
+
+    const bwt = new Uint8Array(n);
+    let primary = 0, bk = 0;
+    for (let i = 0; i <= n; i++) {
+      const p = sa[i];
+      if (p === 0) primary = i;
+      else bwt[bk++] = src[p - 1];
+    }
+
+    // MTF + Bijective base-2 zero-run encoding
+    const list = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) list[i] = i;
+    const syms = [];
+    let zeroRun = 0;
+    const flushZeros = () => {
+      let r = zeroRun;
+      while (r > 0) {
+        r--;
+        syms.push(r & 1);
+        r >>>= 1;
+      }
+      zeroRun = 0;
+    };
+    for (let i = 0; i < n; i++) {
+      const b = bwt[i];
+      let idx = 0;
+      while (list[idx] !== b) idx++;
+      if (idx === 0) {
+        zeroRun++;
+      } else {
+        if (zeroRun > 0) flushZeros();
+        syms.push(idx + 1); // 2..256
+        for (let j = idx; j > 0; j--) list[j] = list[j - 1];
+        list[0] = b;
+      }
+    }
+    if (zeroRun > 0) flushZeros();
+
+    // Context-split hierarchical BitAri coder
+    const enc = new BitAriEnc(n >>> 1);
+    const pIsRun = new Uint16Array(6).fill(2048);
+    const pRunBit = new Uint16Array(8).fill(2048);
+    const pBucket = new Uint16Array(6 * 8).fill(2048);
+    const pExtra = new Uint16Array(512).fill(2048);
+    const upd = (arr, idx, bit) => {
+      let p = arr[idx];
+      if (bit) p += (4096 - p) >> 4;
+      else p -= p >> 4;
+      arr[idx] = p < 1 ? 1 : (p > 4095 ? 4095 : p);
+    };
+    const cBit = (arr, idx, bit) => { enc.encode(bit, arr[idx]); upd(arr, idx, bit); };
+
+    let prevCat = 0; // 0=RUN, 1=v1, 2=v2..3, 3=v4..7, 4=v8..31, 5=v32+
+    let runCtx = 0;
+    for (let i = 0; i < syms.length; i++) {
+      const sym = syms[i];
+      if (sym <= 1) {
+        cBit(pIsRun, prevCat, 1);
+        cBit(pRunBit, runCtx, sym);
+        runCtx = ((runCtx << 1) | sym) & 7;
+        prevCat = 0;
+      } else {
+        cBit(pIsRun, prevCat, 0);
+        const v = sym - 1; // 1..255
+        const bkt = 31 - Math.clz32(v); // 0..7
+        for (let k = 0; k < 7; k++) {
+          if (k === bkt) { cBit(pBucket, prevCat * 8 + k, 1); break; }
+          cBit(pBucket, prevCat * 8 + k, 0);
+        }
+        if (bkt > 0) {
+          const base = (1 << bkt);
+          let m = 1;
+          for (let b = bkt - 1; b >= 0; b--) {
+            const bit = (v >>> b) & 1;
+            cBit(pExtra, base + m, bit);
+            m = (m << 1) | bit;
+          }
+        }
+        prevCat = bkt === 0 ? 1 : bkt === 1 ? 2 : bkt === 2 ? 3 : bkt <= 4 ? 4 : 5;
+        runCtx = 0;
+      }
+    }
+    const ari = enc.finish();
+    const out = new ByteWriter(ari.length + 16);
+    out.pushVarInt(primary);
+    out.pushVarInt(syms.length);
+    out.pushBytes(ari);
+    return out.len < n ? out.toUint8Array() : null;
+  }
+
+  function bwtMtfAriDecode(src, expectedLen) {
+    const r = new ByteReader(src);
+    const primary = r.readVarInt();
+    const symCount = r.readVarInt();
+    const dec = new BitAriDec(src, r.pos);
+
+    const pIsRun = new Uint16Array(6).fill(2048);
+    const pRunBit = new Uint16Array(8).fill(2048);
+    const pBucket = new Uint16Array(6 * 8).fill(2048);
+    const pExtra = new Uint16Array(512).fill(2048);
+    const upd = (arr, idx, bit) => {
+      let p = arr[idx];
+      if (bit) p += (4096 - p) >> 4;
+      else p -= p >> 4;
+      arr[idx] = p < 1 ? 1 : (p > 4095 ? 4095 : p);
+    };
+    const dBit = (arr, idx) => { const bit = dec.decode(arr[idx]); upd(arr, idx, bit); return bit; };
+
+    const bwt = new Uint8Array(expectedLen);
+    const list = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) list[i] = i;
+
+    let bp = 0, prevCat = 0, runCtx = 0;
+    let zeroRun = 0, power = 1;
+    const flushZeroRun = () => {
+      if (zeroRun > 0) {
+        const b = list[0];
+        for (let k = 0; k < zeroRun; k++) bwt[bp++] = b;
+        zeroRun = 0;
+        power = 1;
+      }
+    };
+
+    for (let i = 0; i < symCount; i++) {
+      if (dBit(pIsRun, prevCat)) {
+        const rb = dBit(pRunBit, runCtx);
+        zeroRun += (rb + 1) * power;
+        power <<= 1;
+        runCtx = ((runCtx << 1) | rb) & 7;
+        prevCat = 0;
+      } else {
+        flushZeroRun();
+        let bkt = 7;
+        for (let k = 0; k < 7; k++) {
+          if (dBit(pBucket, prevCat * 8 + k)) { bkt = k; break; }
+        }
+        let v = 1 << bkt;
+        if (bkt > 0) {
+          const base = v;
+          let m = 1;
+          for (let b = bkt - 1; b >= 0; b--) {
+            const bit = dBit(pExtra, base + m);
+            m = (m << 1) | bit;
+          }
+          v |= (m - base);
+        }
+        // Inverse MTF
+        const b = list[v];
+        bwt[bp++] = b;
+        for (let j = v; j > 0; j--) list[j] = list[j - 1];
+        list[0] = b;
+        prevCat = bkt === 0 ? 1 : bkt === 1 ? 2 : bkt === 2 ? 3 : bkt <= 4 ? 4 : 5;
+        runCtx = 0;
+      }
+    }
+    flushZeroRun();
+    if (bp !== expectedLen) throw new Error('BWT MTF length mismatch: ' + bp + ' vs ' + expectedLen);
+
+    // Inverse Sentinel BWT
+    const counts = new Int32Array(256);
+    for (let i = 0; i < expectedLen; i++) counts[bwt[i]]++;
+    const starts = new Int32Array(256);
+    let acc = 1;
+    for (let b = 0; b < 256; b++) { starts[b] = acc; acc += counts[b]; }
+    const lf = new Int32Array(expectedLen + 1);
+    let bk = 0;
+    for (let i = 0; i <= expectedLen; i++) {
+      if (i === primary) lf[i] = 0;
+      else lf[i] = starts[bwt[bk++]]++;
+    }
+    const out = new Uint8Array(expectedLen);
+    let p = 0;
+    for (let idx = expectedLen - 1; idx >= 0; idx--) {
+      out[idx] = bwt[p < primary ? p : p - 1];
+      p = lf[p];
+    }
+    return out;
+  }
+
+  // ---------- ALGO 4: OPT_LZ_ARI (Mini-LZMA with 4 Repeat Offsets + Context BitAri, Lv.3 High) ----------
+  function createOptLzModel() {
+    return {
+      isMatch: new Uint16Array(12 * 4).fill(2048),
+      isRep: new Uint16Array(12).fill(2048),
+      isRep0: new Uint16Array(12).fill(2048),
+      isRep0Long: new Uint16Array(12 * 4).fill(2048),
+      isRep1: new Uint16Array(12).fill(2048),
+      isRep2: new Uint16Array(12).fill(2048),
+      litProbs: new Uint16Array(16 * 768).fill(2048),
+      mLenChoice: new Uint16Array(2).fill(2048),
+      mLenLow: new Uint16Array(4 * 8).fill(2048),
+      mLenMid: new Uint16Array(4 * 8).fill(2048),
+      mLenHigh: new Uint16Array(256).fill(2048),
+      rLenChoice: new Uint16Array(2).fill(2048),
+      rLenLow: new Uint16Array(4 * 8).fill(2048),
+      rLenMid: new Uint16Array(4 * 8).fill(2048),
+      rLenHigh: new Uint16Array(256).fill(2048),
+      posSlot: new Uint16Array(4 * 64).fill(2048),
+      specPos: new Uint16Array(128).fill(2048),
+      align: new Uint16Array(16).fill(2048)
+    };
+  }
+
+  function optLzEncode(src) {
+    const n = src.length;
+    if (n < 32) return null;
+    const M = createOptLzModel();
+    const enc = new BitAriEnc(n >>> 1);
+
+    const upd = (arr, idx, bit) => {
+      let p = arr[idx];
+      if (bit) p += (4096 - p) >> 5;
+      else p -= p >> 5;
+      arr[idx] = p < 1 ? 1 : (p > 4095 ? 4095 : p);
+    };
+    const eBit = (arr, idx, bit) => { enc.encode(bit, arr[idx]); upd(arr, idx, bit); };
+    const eTree = (arr, base, bits, val) => {
+      let m = 1;
+      for (let b = bits - 1; b >= 0; b--) {
+        const bit = (val >>> b) & 1;
+        eBit(arr, base + m, bit);
+        m = (m << 1) | bit;
+      }
+    };
+    const eRevTree = (arr, base, bits, val) => {
+      let m = 1;
+      for (let b = 0; b < bits; b++) {
+        const bit = (val >>> b) & 1;
+        eBit(arr, base + m, bit);
+        m = (m << 1) | bit;
+      }
+    };
+    const eLen = (isRep, posState, len) => {
+      const ch = isRep ? M.rLenChoice : M.mLenChoice;
+      const lo = isRep ? M.rLenLow : M.mLenLow;
+      const mi = isRep ? M.rLenMid : M.mLenMid;
+      const hi = isRep ? M.rLenHigh : M.mLenHigh;
+      const v = len - 2;
+      if (v < 8) {
+        eBit(ch, 0, 0);
+        eTree(lo, posState * 8, 3, v);
+      } else if (v < 16) {
+        eBit(ch, 0, 1);
+        eBit(ch, 1, 0);
+        eTree(mi, posState * 8, 3, v - 8);
+      } else {
+        eBit(ch, 0, 1);
+        eBit(ch, 1, 1);
+        eTree(hi, 0, 8, v - 16);
+      }
+    };
+
+    const WIN = 65536, WIN_MASK = WIN - 1, HASH_SIZE = 32768;
+    const head = new Int32Array(HASH_SIZE).fill(-1);
+    const prev = new Int32Array(WIN).fill(-1);
+    const hash3 = (p) => (((src[p] << 10) ^ (src[p + 1] << 5) ^ src[p + 2]) & (HASH_SIZE - 1));
+    const ins = (p) => {
+      if (p + 2 >= n) return;
+      const h = hash3(p);
+      prev[p & WIN_MASK] = head[h];
+      head[h] = p;
+    };
+    const findBest = (p, maxChain) => {
+      if (p + 2 >= n) return { len: 0, dist: 0 };
+      const h = hash3(p);
+      let cur = head[h];
+      let bestLen = 1, bestDist = 0;
+      const maxLen = Math.min(273, n - p);
+      let steps = 0;
+      while (cur >= 0 && p - cur <= WIN && steps < maxChain) {
+        if (src[cur + bestLen] === src[p + bestLen] && src[cur] === src[p] && src[cur + 1] === src[p + 1]) {
+          let l = 2;
+          while (l < maxLen && src[cur + l] === src[p + l]) l++;
+          if (l > bestLen && (l >= 3 || (p - cur) <= 128)) {
+            bestLen = l;
+            bestDist = p - cur;
+            if (bestLen >= 128) break;
+          }
+        }
+        cur = prev[cur & WIN_MASK];
+        steps++;
+      }
+      return bestLen >= 2 ? { len: bestLen, dist: bestDist } : { len: 0, dist: 0 };
+    };
+
+    let rep0 = 1, rep1 = 1, rep2 = 1, rep3 = 1;
+    let state = 0;
+    let pos = 0;
+
+    const matchLenAt = (p, dist) => {
+      if (dist <= 0 || dist > p) return 0;
+      const maxL = Math.min(273, n - p);
+      let l = 0;
+      while (l < maxL && src[p - dist + l] === src[p + l]) l++;
+      return l;
+    };
+
+    while (pos < n) {
+      const posState = pos & 3;
+      if (pos === 0) {
+        eBit(M.isMatch, (state << 2) | posState, 0);
+        eTree(M.litProbs, 0, 8, src[0]);
+        ins(0);
+        pos++;
+        continue;
+      }
+
+      // Check 4 repeat offsets
+      const reps = [rep0, rep1, rep2, rep3];
+      let bestRepIdx = -1, bestRepLen = 0;
+      for (let k = 0; k < 4; k++) {
+        const rl = matchLenAt(pos, reps[k]);
+        if (rl > bestRepLen) { bestRepLen = rl; bestRepIdx = k; }
+      }
+
+      const norm = findBest(pos, 32);
+      ins(pos);
+
+      // Score decision (rough bit savings)
+      let choice = 'lit';
+      let useLen = 1, useDist = 0, useRepIdx = -1;
+
+      if (bestRepLen >= 2 && (bestRepLen >= norm.len || bestRepLen >= norm.len - 1)) {
+        choice = 'rep'; useLen = bestRepLen; useRepIdx = bestRepIdx;
+      } else if (norm.len >= 3 || (norm.len === 2 && norm.dist <= 64)) {
+        // Check lazy lookahead at pos + 1
+        let takeLazy = false;
+        if (norm.len < 48 && pos + 1 < n) {
+          const nextNorm = findBest(pos + 1, 16);
+          const nextRep0 = matchLenAt(pos + 1, rep0);
+          if (nextNorm.len > norm.len + 1 || nextRep0 > norm.len) takeLazy = true;
+        }
+        if (!takeLazy) {
+          choice = 'match'; useLen = norm.len; useDist = norm.dist;
+        }
+      } else if (bestRepIdx === 0 && bestRepLen === 1) {
+        // ShortRep (1-byte rep0) — check if next position has a big match first
+        const nextNorm = pos + 1 < n ? findBest(pos + 1, 12) : { len: 0 };
+        if (nextNorm.len < 4) {
+          choice = 'shortrep'; useLen = 1;
+        }
+      }
+
+      if (choice === 'lit') {
+        eBit(M.isMatch, (state << 2) | posState, 0);
+        const litBase = (src[pos - 1] >>> 4) * 768;
+        const b = src[pos];
+        if (state >= 7 && pos >= rep0) {
+          let matchByte = src[pos - rep0];
+          let sym = 1;
+          for (let bitIdx = 7; bitIdx >= 0; bitIdx--) {
+            const matchBit = (matchByte >>> bitIdx) & 1;
+            const bit = (b >>> bitIdx) & 1;
+            eBit(M.litProbs, litBase + ((1 + matchBit) << 8) + sym, bit);
+            sym = (sym << 1) | bit;
+            if (matchBit !== bit) {
+              for (let rem = bitIdx - 1; rem >= 0; rem--) {
+                const rb = (b >>> rem) & 1;
+                eBit(M.litProbs, litBase + sym, rb);
+                sym = (sym << 1) | rb;
+              }
+              break;
+            }
+          }
+        } else {
+          eTree(M.litProbs, litBase, 8, b);
+        }
+        state = state < 4 ? 0 : (state < 10 ? state - 3 : state - 6);
+        pos++;
+      } else if (choice === 'shortrep') {
+        eBit(M.isMatch, (state << 2) | posState, 1);
+        eBit(M.isRep, state, 1);
+        eBit(M.isRep0, state, 1);
+        eBit(M.isRep0Long, (state << 2) | posState, 0);
+        state = state < 7 ? 9 : 11;
+        pos++;
+      } else if (choice === 'rep') {
+        eBit(M.isMatch, (state << 2) | posState, 1);
+        eBit(M.isRep, state, 1);
+        if (useRepIdx === 0) {
+          eBit(M.isRep0, state, 1);
+          eBit(M.isRep0Long, (state << 2) | posState, 1);
+        } else {
+          eBit(M.isRep0, state, 0);
+          if (useRepIdx === 1) {
+            eBit(M.isRep1, state, 1);
+            const t = rep1; rep1 = rep0; rep0 = t;
+          } else {
+            eBit(M.isRep1, state, 0);
+            if (useRepIdx === 2) {
+              eBit(M.isRep2, state, 1);
+              const t = rep2; rep2 = rep1; rep1 = rep0; rep0 = t;
+            } else {
+              eBit(M.isRep2, state, 0);
+              const t = rep3; rep3 = rep2; rep2 = rep1; rep1 = rep0; rep0 = t;
+            }
+          }
+        }
+        eLen(true, posState, useLen);
+        state = state < 7 ? 8 : 11;
+        for (let k = 1; k < useLen; k++) ins(pos + k);
+        pos += useLen;
+      } else {
+        eBit(M.isMatch, (state << 2) | posState, 1);
+        eBit(M.isRep, state, 0);
+        eLen(false, posState, useLen);
+        const lenState = Math.min(useLen - 2, 3);
+        const ds = distToSlot(useDist);
+        eTree(M.posSlot, lenState * 64, 6, ds.slot);
+        if (ds.slot >= 4) {
+          const dBits = ds.extraBits;
+          if (ds.slot < 14) {
+            const base = ((2 | (ds.slot & 1)) << dBits) - ds.slot;
+            eRevTree(M.specPos, base, dBits, ds.extraVal);
+          } else {
+            const direct = dBits - 4;
+            const hiVal = ds.extraVal >>> 4;
+            for (let b = direct - 1; b >= 0; b--) {
+              enc.encode((hiVal >>> b) & 1, 2048);
+            }
+            eRevTree(M.align, 0, 4, ds.extraVal & 15);
+          }
+        }
+        rep3 = rep2; rep2 = rep1; rep1 = rep0; rep0 = useDist;
+        state = state < 7 ? 7 : 10;
+        for (let k = 1; k < useLen; k++) ins(pos + k);
+        pos += useLen;
+      }
+    }
+    const out = enc.finish();
+    return out.length < n ? out : null;
+  }
+
+  function optLzDecode(src, expectedLen) {
+    const M = createOptLzModel();
+    const dec = new BitAriDec(src, 0);
+    const upd = (arr, idx, bit) => {
+      let p = arr[idx];
+      if (bit) p += (4096 - p) >> 5;
+      else p -= p >> 5;
+      arr[idx] = p < 1 ? 1 : (p > 4095 ? 4095 : p);
+    };
+    const dBit = (arr, idx) => { const bit = dec.decode(arr[idx]); upd(arr, idx, bit); return bit; };
+    const dTree = (arr, base, bits) => {
+      let m = 1;
+      for (let b = 0; b < bits; b++) m = (m << 1) | dBit(arr, base + m);
+      return m - (1 << bits);
+    };
+    const dRevTree = (arr, base, bits) => {
+      let m = 1, sym = 0;
+      for (let b = 0; b < bits; b++) {
+        const bit = dBit(arr, base + m);
+        m = (m << 1) | bit;
+        sym |= (bit << b);
+      }
+      return sym;
+    };
+    const dLen = (isRep, posState) => {
+      const ch = isRep ? M.rLenChoice : M.mLenChoice;
+      const lo = isRep ? M.rLenLow : M.mLenLow;
+      const mi = isRep ? M.rLenMid : M.mLenMid;
+      const hi = isRep ? M.rLenHigh : M.mLenHigh;
+      if (!dBit(ch, 0)) return 2 + dTree(lo, posState * 8, 3);
+      if (!dBit(ch, 1)) return 10 + dTree(mi, posState * 8, 3);
+      return 18 + dTree(hi, 0, 8);
+    };
+
+    const out = new Uint8Array(expectedLen);
+    let rep0 = 1, rep1 = 1, rep2 = 1, rep3 = 1;
+    let state = 0, pos = 0;
+
+    while (pos < expectedLen) {
+      const posState = pos & 3;
+      if (!dBit(M.isMatch, (state << 2) | posState)) {
+        const litBase = (pos > 0 ? (out[pos - 1] >>> 4) : 0) * 768;
+        let sym = 1;
+        if (state >= 7 && pos >= rep0) {
+          const matchByte = out[pos - rep0];
+          for (let bitIdx = 7; bitIdx >= 0; bitIdx--) {
+            const matchBit = (matchByte >>> bitIdx) & 1;
+            const bit = dBit(M.litProbs, litBase + ((1 + matchBit) << 8) + sym);
+            sym = (sym << 1) | bit;
+            if (matchBit !== bit) {
+              for (let rem = bitIdx - 1; rem >= 0; rem--) {
+                sym = (sym << 1) | dBit(M.litProbs, litBase + sym);
+              }
+              break;
+            }
+          }
+          out[pos++] = sym & 0xFF;
+        } else {
+          out[pos++] = dTree(M.litProbs, litBase, 8);
+        }
+        state = state < 4 ? 0 : (state < 10 ? state - 3 : state - 6);
+      } else {
+        if (dBit(M.isRep, state)) {
+          let isShort = false;
+          if (dBit(M.isRep0, state)) {
+            if (!dBit(M.isRep0Long, (state << 2) | posState)) {
+              out[pos] = out[pos - rep0];
+              pos++;
+              state = state < 7 ? 9 : 11;
+              isShort = true;
+            }
+          } else {
+            let t;
+            if (dBit(M.isRep1, state)) {
+              t = rep1; rep1 = rep0; rep0 = t;
+            } else if (dBit(M.isRep2, state)) {
+              t = rep2; rep2 = rep1; rep1 = rep0; rep0 = t;
+            } else {
+              t = rep3; rep3 = rep2; rep2 = rep1; rep1 = rep0; rep0 = t;
+            }
+          }
+          if (!isShort) {
+            const mlen = dLen(true, posState);
+            let ref = pos - rep0;
+            for (let k = 0; k < mlen; k++) out[pos++] = out[ref++];
+            state = state < 7 ? 8 : 11;
+          }
+        } else {
+          const mlen = dLen(false, posState);
+          const lenState = Math.min(mlen - 2, 3);
+          const slot = dTree(M.posSlot, lenState * 64, 6);
+          let dist;
+          if (slot < 4) {
+            dist = slot + 1;
+          } else {
+            const dBits = (slot >>> 1) - 1;
+            const baseDist = (2 | (slot & 1)) << dBits;
+            if (slot < 14) {
+              dist = baseDist + dRevTree(M.specPos, baseDist - slot, dBits) + 1;
+            } else {
+              const direct = dBits - 4;
+              let hi = 0;
+              for (let b = 0; b < direct; b++) hi = (hi << 1) | dec.decode(2048);
+              const al = dRevTree(M.align, 0, 4);
+              dist = baseDist + (hi << 4) + al + 1;
+            }
+          }
+          rep3 = rep2; rep2 = rep1; rep1 = rep0; rep0 = dist;
+          let ref = pos - rep0;
+          for (let k = 0; k < mlen; k++) out[pos++] = out[ref++];
+          state = state < 7 ? 7 : 10;
+        }
+      }
+    }
+    return out;
+  }
+
+  // ---------- ALGO 5: PPM-5 High-Order Predictive Coder with Exclusion + Range Coder (Lv.4 Xhigh) ----------
+  function createPpmModel() {
+    const HASH_BITS = 17;
+    const HASH_SIZE = 1 << HASH_BITS;
+    const HASH_MASK = HASH_SIZE - 1;
+    const MAX_NODES = 524288;
+
+    const ctxTag = new Uint32Array(HASH_SIZE);
+    const ctxHead = new Int32Array(HASH_SIZE).fill(-1);
+    const ctxUnique = new Uint16Array(HASH_SIZE);
+    const ctxTotal = new Uint16Array(HASH_SIZE);
+
+    const nodeSym = new Uint8Array(MAX_NODES);
+    const nodeCnt = new Uint16Array(MAX_NODES);
+    const nodeNext = new Int32Array(MAX_NODES);
+    let nodePtr = 0;
+
+    const excluded = new Uint8Array(256);
+    let exclGen = 1;
+
+    const reset = () => {
+      ctxTag.fill(0);
+      ctxHead.fill(-1);
+      ctxUnique.fill(0);
+      ctxTotal.fill(0);
+      nodePtr = 0;
+    };
+
+    const nextExcl = () => {
+      exclGen++;
+      if (exclGen >= 255) { excluded.fill(0); exclGen = 1; }
+    };
+
+    // Compute (hashIdx, nonZeroTag) for order 0..5 from history bytes b1..b5
+    const ctxHash = (ord, b1, b2, b3, b4, b5) => {
+      let h = (ord + 1) * 2654435761;
+      if (ord >= 1) h = Math.imul(h ^ b1, 2246822519);
+      if (ord >= 2) h = Math.imul(h ^ b2, 3266489917);
+      if (ord >= 3) h = Math.imul(h ^ b3, 668265263);
+      if (ord >= 4) h = Math.imul(h ^ b4, 374761393);
+      if (ord >= 5) h = Math.imul(h ^ b5, 2654435761);
+      h ^= h >>> 15;
+      const idx = h & HASH_MASK;
+      let tag = (Math.imul(h ^ 0x9E3779B9, 0x85EBCA6B) >>> 0);
+      if (tag === 0) tag = 1;
+      return [idx, tag];
+    };
+
+    const findSlot = (idx, tag, create) => {
+      for (let step = 0; step < 4; step++) {
+        const s = (idx + step) & HASH_MASK;
+        const ct = ctxTag[s];
+        if (ct === tag) return s;
+        if (ct === 0) {
+          if (!create) return -1;
+          ctxTag[s] = tag;
+          ctxHead[s] = -1;
+          ctxUnique[s] = 0;
+          ctxTotal[s] = 0;
+          return s;
+        }
+      }
+      return -1;
+    };
+
+    const updateSlot = (slot, sym) => {
+      let cur = ctxHead[slot];
+      let prev = -1;
+      while (cur !== -1) {
+        if (nodeSym[cur] === sym) {
+          nodeCnt[cur] += 2;
+          ctxTotal[slot] += 2;
+          // Move-to-front in linked list for faster lookups
+          if (prev !== -1) {
+            nodeNext[prev] = nodeNext[cur];
+            nodeNext[cur] = ctxHead[slot];
+            ctxHead[slot] = cur;
+          }
+          if (ctxTotal[slot] > 1024) {
+            let p = ctxHead[slot], tot = 0;
+            while (p !== -1) {
+              const nc = (nodeCnt[p] + 1) >>> 1;
+              nodeCnt[p] = nc;
+              tot += nc;
+              p = nodeNext[p];
+            }
+            ctxTotal[slot] = tot;
+          }
+          return;
+        }
+        prev = cur;
+        cur = nodeNext[cur];
+      }
+      if (nodePtr >= MAX_NODES) return;
+      const ni = nodePtr++;
+      nodeSym[ni] = sym;
+      nodeCnt[ni] = 2;
+      nodeNext[ni] = ctxHead[slot];
+      ctxHead[slot] = ni;
+      ctxUnique[slot]++;
+      ctxTotal[slot] += 2;
+    };
+
+    return {
+      MAX_NODES, ctxHead, ctxUnique, ctxTotal, nodeSym, nodeCnt, nodeNext,
+      excluded, getExclGen: () => exclGen, nextExcl,
+      ctxHash, findSlot, updateSlot, reset,
+      needReset: () => nodePtr >= MAX_NODES - 32
+    };
+  }
+
+  function ppm5Encode(src, onProgress) {
+    const n = src.length;
+    if (n < 32) return null;
+    const M = createPpmModel();
+    const rc = new RangeEnc(n >>> 1);
+    const MAX_ORD = 5;
+    const slots = new Int32Array(MAX_ORD + 1);
+    const tags = new Uint32Array(MAX_ORD + 1);
+    const idxs = new Int32Array(MAX_ORD + 1);
+
+    let b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0;
+    for (let i = 0; i < n; i++) {
+      if (onProgress && (i & 8191) === 0) onProgress(i / n);
+      const sym = src[i];
+      const topOrd = i < MAX_ORD ? i : MAX_ORD;
+      M.nextExcl();
+      const eg = M.getExclGen();
+      let matchedOrd = -1;
+      let numExcl = 0;
+
+      for (let ord = topOrd; ord >= 0; ord--) {
+        const [idx, tag] = M.ctxHash(ord, b1, b2, b3, b4, b5);
+        idxs[ord] = idx; tags[ord] = tag;
+        const slot = M.findSlot(idx, tag, false);
+        slots[ord] = slot;
+        if (slot < 0 || M.ctxHead[slot] === -1) continue;
+
+        let totalUnexcl = 0, unexclUnique = 0;
+        let foundCum = -1, foundCnt = 0;
+        let p = M.ctxHead[slot];
+        while (p !== -1) {
+          const s = M.nodeSym[p];
+          if (M.excluded[s] !== eg) {
+            const c = M.nodeCnt[p];
+            if (s === sym) { foundCum = totalUnexcl; foundCnt = c; }
+            totalUnexcl += c;
+            unexclUnique++;
+          }
+          p = M.nodeNext[p];
+        }
+        if (totalUnexcl === 0) continue;
+        const esc = unexclUnique;
+        const denom = totalUnexcl + esc;
+        if (foundCum >= 0) {
+          rc.encode(foundCum, foundCnt, denom);
+          matchedOrd = ord;
+          break;
+        } else {
+          rc.encode(totalUnexcl, esc, denom);
+          p = M.ctxHead[slot];
+          while (p !== -1) {
+            const s = M.nodeSym[p];
+            if (M.excluded[s] !== eg) { M.excluded[s] = eg; numExcl++; }
+            p = M.nodeNext[p];
+          }
+        }
+      }
+
+      if (matchedOrd < 0) {
+        let rank = 0;
+        for (let s = 0; s < sym; s++) if (M.excluded[s] !== eg) rank++;
+        rc.encode(rank, 1, 256 - numExcl);
+      }
+
+      // Update Exclusion: update only from topOrd down to max(0, matchedOrd)
+      const lowUpd = matchedOrd < 0 ? 0 : matchedOrd;
+      for (let ord = topOrd; ord >= lowUpd; ord--) {
+        let slot = slots[ord];
+        if (slot < 0) slot = M.findSlot(idxs[ord], tags[ord], true);
+        if (slot >= 0) M.updateSlot(slot, sym);
+      }
+      if (M.needReset()) M.reset();
+      b5 = b4; b4 = b3; b3 = b2; b2 = b1; b1 = sym;
+    }
+    const out = rc.finish();
+    return out.length < n ? out : null;
+  }
+
+  function ppm5Decode(src, expectedLen, onProgress) {
+    const M = createPpmModel();
+    const rc = new RangeDec(src, 0);
+    const MAX_ORD = 5;
+    const slots = new Int32Array(MAX_ORD + 1);
+    const tags = new Uint32Array(MAX_ORD + 1);
+    const idxs = new Int32Array(MAX_ORD + 1);
+    const out = new Uint8Array(expectedLen);
+
+    let b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0;
+    for (let i = 0; i < expectedLen; i++) {
+      if (onProgress && (i & 8191) === 0) onProgress(i / expectedLen);
+      const topOrd = i < MAX_ORD ? i : MAX_ORD;
+      M.nextExcl();
+      const eg = M.getExclGen();
+      let matchedOrd = -1;
+      let numExcl = 0;
+      let sym = 0;
+
+      for (let ord = topOrd; ord >= 0; ord--) {
+        const [idx, tag] = M.ctxHash(ord, b1, b2, b3, b4, b5);
+        idxs[ord] = idx; tags[ord] = tag;
+        const slot = M.findSlot(idx, tag, false);
+        slots[ord] = slot;
+        if (slot < 0 || M.ctxHead[slot] === -1) continue;
+
+        let totalUnexcl = 0, unexclUnique = 0;
+        let p = M.ctxHead[slot];
+        while (p !== -1) {
+          const s = M.nodeSym[p];
+          if (M.excluded[s] !== eg) {
+            totalUnexcl += M.nodeCnt[p];
+            unexclUnique++;
+          }
+          p = M.nodeNext[p];
+        }
+        if (totalUnexcl === 0) continue;
+        const esc = unexclUnique;
+        const denom = totalUnexcl + esc;
+        const target = rc.getTarget(denom);
+        if (target < totalUnexcl) {
+          let cum = 0;
+          p = M.ctxHead[slot];
+          while (p !== -1) {
+            const s = M.nodeSym[p];
+            if (M.excluded[s] !== eg) {
+              const c = M.nodeCnt[p];
+              if (cum + c > target) {
+                rc.decode(cum, c);
+                sym = s;
+                matchedOrd = ord;
+                break;
+              }
+              cum += c;
+            }
+            p = M.nodeNext[p];
+          }
+          break;
+        } else {
+          rc.decode(totalUnexcl, esc);
+          p = M.ctxHead[slot];
+          while (p !== -1) {
+            const s = M.nodeSym[p];
+            if (M.excluded[s] !== eg) { M.excluded[s] = eg; numExcl++; }
+            p = M.nodeNext[p];
+          }
+        }
+      }
+
+      if (matchedOrd < 0) {
+        const target = rc.getTarget(256 - numExcl);
+        let rank = 0;
+        for (let s = 0; s < 256; s++) {
+          if (M.excluded[s] !== eg) {
+            if (rank === target) { sym = s; break; }
+            rank++;
+          }
+        }
+        rc.decode(target, 1);
+      }
+
+      out[i] = sym;
+      const lowUpd = matchedOrd < 0 ? 0 : matchedOrd;
+      for (let ord = topOrd; ord >= lowUpd; ord--) {
+        let slot = slots[ord];
+        if (slot < 0) slot = M.findSlot(idxs[ord], tags[ord], true);
+        if (slot >= 0) M.updateSlot(slot, sym);
+      }
+      if (M.needReset()) M.reset();
+      b5 = b4; b4 = b3; b3 = b2; b2 = b1; b1 = sym;
+    }
+    return out;
+  }
+
+  // ---------- ALGO 6: CM_MAX — 9-Model Context Mixing + Logistic Neural Mixer + SSE (Lv.5 MAX) ----------
+  const STRETCH = new Int16Array(4096);
+  const SQUASH = new Uint16Array(4097);
+  for (let p = 0; p < 4096; p++) {
+    const pc = p < 1 ? 1 : (p > 4095 ? 4095 : p);
+    const s = Math.round(256 * Math.log(pc / (4096 - pc)));
+    STRETCH[p] = s < -2048 ? -2048 : (s > 2048 ? 2048 : s);
+  }
+  for (let z = -2048; z <= 2048; z++) {
+    const v = Math.round(4096 / (1 + Math.exp(-z / 256)));
+    SQUASH[z + 2048] = v < 1 ? 1 : (v > 4095 ? 4095 : v);
+  }
+
+  function createCmState(bufLen) {
+    // 8 adaptive probability tables + 1 Match Model = 9 models
+    const mkTbl = (size) => {
+      const p = new Uint16Array(size);
+      p.fill(32768);
+      const c = new Uint8Array(size);
+      return { p, c, mask: size - 1 };
+    };
+    const m0 = mkTbl(256);          // Order-0
+    const m1 = mkTbl(65536);        // Order-1
+    const m2 = mkTbl(1 << 19);      // Order-2
+    const m3 = mkTbl(1 << 20);      // Order-3
+    const m4 = mkTbl(1 << 20);      // Order-4
+    const m6 = mkTbl(1 << 20);      // Order-6
+    const mGap = mkTbl(65536);      // Gap-1 / Stride-2 (b2, c0)
+    const mWord = mkTbl(1 << 19);   // Word / Identifier context
+
+    // Match model hash tables (4-byte & 8-byte contexts)
+    const MATCH_H = 1 << 18;
+    const MATCH_MASK = MATCH_H - 1;
+    const matchTab4 = new Int32Array(MATCH_H).fill(-1);
+    const matchTab8 = new Int32Array(MATCH_H).fill(-1);
+
+    // Online logistic mixer: 256 contexts x 9 fixed-point weights (scaled by 65536)
+    const NUM_M = 9;
+    const weights = new Int32Array(256 * NUM_M);
+    const initW = [5500, 7500, 8500, 9000, 9000, 8500, 5500, 6500, 10000];
+    for (let r = 0; r < 256; r++) {
+      for (let k = 0; k < NUM_M; k++) weights[r * NUM_M + k] = initW[k];
+    }
+
+    // SSE (Secondary Symbol Estimation): 2048 contexts x 33 quantized logit bins
+    const sse = new Uint16Array(2048 * 33);
+    for (let ctx = 0; ctx < 2048; ctx++) {
+      for (let b = 0; b < 33; b++) {
+        const z = -2048 + b * 128;
+        sse[ctx * 33 + b] = SQUASH[z + 2048] << 4;
+      }
+    }
+
+    const histBuf = new Uint8Array(bufLen);
+    let b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    let wordHash = 0;
+    let h2 = 0, h3 = 0, h4 = 0, h6 = 0, hw = 0;
+    let matchPos = -1, matchLen = 0;
+    const idxs = new Int32Array(8);
+    const xs = new Int32Array(NUM_M);
+    const tbls = [m0, m1, m2, m3, m4, m6, mGap, mWord];
+
+    const startByte = (pos) => {
+      // Precompute byte-level hashes once per byte (8x faster!)
+      h2 = (Math.imul((b2 << 8) | b1, 2654435761) >>> 0);
+      h3 = (Math.imul(h2 ^ b3, 2246822519) >>> 0);
+      h4 = (Math.imul(h3 ^ b4, 3266489917) >>> 0);
+      h6 = (Math.imul(Math.imul(h4 ^ b5, 668265263) ^ b6, 374761393) >>> 0);
+      hw = (Math.imul(wordHash, 2654435761) >>> 0);
+
+      // Match Model check
+      if (matchLen > 0) {
+        if (matchPos >= pos || histBuf[matchPos - 1] !== b1) {
+          matchLen = 0;
+          matchPos = -1;
+        } else {
+          if (matchLen < 255) matchLen++;
+        }
+      }
+      if (matchLen === 0 && pos >= 8) {
+        const mh8 = (Math.imul(h6 ^ (pos >= 7 ? histBuf[pos - 7] : 0), 2654435761) >>> 0) & MATCH_MASK;
+        const p8 = matchTab8[mh8];
+        if (p8 >= 8 && histBuf[p8 - 1] === b1 && histBuf[p8 - 2] === b2 && histBuf[p8 - 3] === b3 && histBuf[p8 - 4] === b4) {
+          matchPos = p8;
+          matchLen = 8;
+        } else {
+          const mh4 = h4 & MATCH_MASK;
+          const p4 = matchTab4[mh4];
+          if (p4 >= 4 && histBuf[p4 - 1] === b1 && histBuf[p4 - 2] === b2 && histBuf[p4 - 3] === b3 && histBuf[p4 - 4] === b4) {
+            matchPos = p4;
+            matchLen = 4;
+          }
+        }
+      }
+      if (pos >= 4) matchTab4[h4 & MATCH_MASK] = pos;
+      if (pos >= 8) {
+        const mh8 = (Math.imul(h6 ^ histBuf[pos - 7], 2654435761) >>> 0) & MATCH_MASK;
+        matchTab8[mh8] = pos;
+      }
+    };
+
+    let lastWBase = 0, lastPMix = 2048, lastSseIdx = 0, lastFrac = 0;
+
+    const predictBit = (bitIdx, c0) => {
+      idxs[0] = c0;
+      idxs[1] = (b1 << 8) | c0;
+      idxs[2] = (h2 ^ (c0 * 16777619)) & m2.mask;
+      idxs[3] = (h3 ^ (c0 * 16777619)) & m3.mask;
+      idxs[4] = (h4 ^ (c0 * 16777619)) & m4.mask;
+      idxs[5] = (h6 ^ (c0 * 16777619)) & m6.mask;
+      idxs[6] = (b2 << 8) | c0;
+      idxs[7] = (hw ^ (c0 * 16777619)) & mWord.mask;
+
+      for (let k = 0; k < 8; k++) {
+        let p = tbls[k].p[idxs[k]] >>> 4;
+        if (p < 1) p = 1; else if (p > 4095) p = 4095;
+        xs[k] = STRETCH[p];
+      }
+
+      // Match model prediction
+      let mp = 2048;
+      if (matchLen > 0 && matchPos >= 0) {
+        const expected = histBuf[matchPos];
+        // Check if partial bits of expected still match c0
+        const shift = 8 - bitIdx;
+        if (((expected >>> shift) | (1 << bitIdx)) === c0) {
+          const mbit = (expected >>> (7 - bitIdx)) & 1;
+          const err = Math.max(6, Math.floor(2048 / (matchLen * 2 + 2)));
+          mp = mbit ? (4096 - err) : err;
+        } else {
+          matchLen = 0;
+          matchPos = -1;
+        }
+      }
+      xs[8] = STRETCH[mp];
+
+      // Context-selected logistic mixer
+      const wRow = (bitIdx << 5) | (b1 >>> 3);
+      const wBase = wRow * NUM_M;
+      lastWBase = wBase;
+      let sum = 0;
+      for (let k = 0; k < NUM_M; k++) sum += weights[wBase + k] * xs[k];
+      let z = Math.floor(sum / 65536);
+      if (z < -2048) z = -2048; else if (z > 2048) z = 2048;
+      const pMix = SQUASH[z + 2048];
+      lastPMix = pMix;
+
+      // SSE calibration with linear interpolation across 33 bins
+      const sseCtx = ((b1 & 0xE0) << 3) | c0;
+      const zp = z + 2048; // 0..4096
+      const bin = zp >>> 7; // 0..32
+      const frac = zp & 127;
+      const sseBase = sseCtx * 33 + (bin >= 32 ? 31 : bin);
+      lastSseIdx = sseBase;
+      lastFrac = bin >= 32 ? 128 : frac;
+      const p0 = sse[sseBase] >>> 4;
+      const p1 = sse[sseBase + 1] >>> 4;
+      const pSse = ((p0 * (128 - lastFrac) + p1 * lastFrac) + 64) >>> 7;
+
+      let pFinal = (3 * pSse + pMix + 2) >>> 2;
+      if (pFinal < 1) pFinal = 1; else if (pFinal > 4095) pFinal = 4095;
+      return pFinal;
+    };
+
+    const updateBit = (bit) => {
+      const target = bit ? 65535 : 0;
+      // Update 8 probability tables
+      for (let k = 0; k < 8; k++) {
+        const t = tbls[k];
+        const idx = idxs[k];
+        const cnt = t.c[idx];
+        const shift = cnt < 1 ? 1 : cnt < 3 ? 2 : cnt < 8 ? 3 : cnt < 24 ? 4 : cnt < 64 ? 5 : 6;
+        let p = t.p[idx];
+        p += (target - p) >> shift;
+        t.p[idx] = p;
+        if (cnt < 255) t.c[idx] = cnt + 1;
+      }
+      // Update logistic mixer weights (fixed-point SGD)
+      const err = (bit ? 4096 : 0) - lastPMix;
+      const wb = lastWBase;
+      for (let k = 0; k < NUM_M; k++) {
+        let w = weights[wb + k] + Math.trunc((err * xs[k]) / 256);
+        if (w > 524288) w = 524288; else if (w < -524288) w = -524288;
+        weights[wb + k] = w;
+      }
+      // Update SSE bins
+      sse[lastSseIdx] += (target - sse[lastSseIdx]) >> 5;
+      sse[lastSseIdx + 1] += (target - sse[lastSseIdx + 1]) >> 5;
+    };
+
+    const finishByte = (pos, sym) => {
+      histBuf[pos] = sym;
+      if (matchLen > 0) matchPos++;
+      b6 = b5; b5 = b4; b4 = b3; b3 = b2; b2 = b1; b1 = sym;
+      if ((sym >= 65 && sym <= 90) || (sym >= 97 && sym <= 122) || (sym >= 48 && sym <= 57) || sym === 95) {
+        const lc = (sym >= 65 && sym <= 90) ? sym + 32 : sym;
+        wordHash = (Math.imul(wordHash, 31) + lc) >>> 0;
+      } else {
+        wordHash = (sym * 131) >>> 0;
+      }
+    };
+
+    return { startByte, predictBit, updateBit, finishByte };
+  }
+
+  function cmMaxEncode(src, onProgress) {
+    const n = src.length;
+    if (n < 16) return null;
+    const cm = createCmState(n);
+    const enc = new BitAriEnc(n >>> 1);
+    for (let i = 0; i < n; i++) {
+      if (onProgress && (i & 2047) === 0) onProgress(i / n);
+      cm.startByte(i);
+      const sym = src[i];
+      let c0 = 1;
+      for (let b = 0; b < 8; b++) {
+        const bit = (sym >>> (7 - b)) & 1;
+        const p = cm.predictBit(b, c0);
+        enc.encode(bit, p);
+        cm.updateBit(bit);
+        c0 = (c0 << 1) | bit;
+      }
+      cm.finishByte(i, sym);
+    }
+    const out = enc.finish();
+    return out.length < n ? out : null;
+  }
+
+  function cmMaxDecode(src, expectedLen, onProgress) {
+    const cm = createCmState(expectedLen);
+    const dec = new BitAriDec(src, 0);
+    const out = new Uint8Array(expectedLen);
+    for (let i = 0; i < expectedLen; i++) {
+      if (onProgress && (i & 2047) === 0) onProgress(i / expectedLen);
+      cm.startByte(i);
+      let c0 = 1;
+      for (let b = 0; b < 8; b++) {
+        const p = cm.predictBit(b, c0);
+        const bit = dec.decode(p);
+        cm.updateBit(bit);
+        c0 = (c0 << 1) | bit;
+      }
+      const sym = c0 & 0xFF;
+      out[i] = sym;
+      cm.finishByte(i, sym);
+    }
+    return out;
+  }
+
+  // ---------- Chunk Dispatcher ----------
+  function compressChunk(raw, level, onProgress) {
+    if (level === 0 || raw.length === 0) {
+      return { algoId: 0, payload: raw };
+    }
+    // High-entropy quick bypass (avoid wasting time on already compressed chunks)
+    if (raw.length >= 1024 && computeEntropy(raw) > 7.93) {
+      return { algoId: 0, payload: raw };
+    }
+    if (level === 1) {
+      const c = fastLzEncode(raw);
+      return c ? { algoId: 1, payload: c } : { algoId: 0, payload: raw };
+    }
+    if (level === 2) {
+      const c = lzssRansEncode(raw);
+      return c ? { algoId: 2, payload: c } : { algoId: 0, payload: raw };
+    }
+    if (level === 3) {
+      // Competition: BWT_MTF_ARI vs OPT_LZ_ARI — pick smaller!
+      const cBwt = bwtMtfAriEncode(raw);
+      if (onProgress) onProgress(0.5);
+      const cLz = optLzEncode(raw);
+      if (onProgress) onProgress(1.0);
+      let bestAlgo = 0, bestPayload = raw;
+      if (cBwt && cBwt.length < bestPayload.length) { bestAlgo = 3; bestPayload = cBwt; }
+      if (cLz && cLz.length < bestPayload.length) { bestAlgo = 4; bestPayload = cLz; }
+      return { algoId: bestAlgo, payload: bestPayload };
+    }
+    if (level === 4) {
+      const cPpm = ppm5Encode(raw, onProgress);
+      return cPpm ? { algoId: 5, payload: cPpm } : { algoId: 0, payload: raw };
+    }
+    if (level === 5) {
+      const cCm = cmMaxEncode(raw, onProgress);
+      return cCm ? { algoId: 6, payload: cCm } : { algoId: 0, payload: raw };
+    }
+    return { algoId: 0, payload: raw };
+  }
+
+  function decompressChunk(payload, rawLen, algoId, onProgress) {
+    if (algoId === 0) {
+      if (payload.length !== rawLen) throw new Error('STORE chunk size mismatch');
+      return payload.slice();
+    }
+    if (algoId === 1) return fastLzDecode(payload, rawLen);
+    if (algoId === 2) return lzssRansDecode(payload, rawLen);
+    if (algoId === 3) return bwtMtfAriDecode(payload, rawLen);
+    if (algoId === 4) return optLzDecode(payload, rawLen);
+    if (algoId === 5) return ppm5Decode(payload, rawLen, onProgress);
+    if (algoId === 6) return cmMaxDecode(payload, rawLen, onProgress);
+    throw new Error('Unknown algoId: ' + algoId);
+  }
+
+  // ---------- Full Archive Encoder (.qrk) ----------
+  function compressArchive(files, options = {}, onProgress = null) {
+    const level = Math.max(0, Math.min(5, options.level ?? 2));
+    const useSolid = level >= 2 && (options.solid !== false);
+    const usePrefilter = level >= 2 && (options.prefilter !== false);
+
+    if (onProgress) onProgress({ phase: 'ファイルを解析・ソート中...', progress: 0.02 });
+
+    const ordered = useSolid
+      ? smartSortFiles(files)
+      : files.map((f, i) => ({ ...f, origIndex: i, info: detectFileType(f.path, f.data) }));
+
+    // Compute overall original CRC32 (in sorted order, matching decompression stream)
+    let crc = 0;
+    const processed = [];
+    let totalFilteredLen = 0;
+    let totalOrigLen = 0;
+    const filterUsage = {};
+
+    for (let i = 0; i < ordered.length; i++) {
+      const f = ordered[i];
+      totalOrigLen += f.data.length;
+      crc = crc32Update(crc, f.data);
+      let pf = { filterId: 0, data: f.data };
+      if (usePrefilter) {
+        pf = choosePrefilter(f.data, f.info, level);
+      }
+      filterUsage[FILTER_NAMES[pf.filterId]] = (filterUsage[FILTER_NAMES[pf.filterId]] || 0) + 1;
+      processed.push({
+        path: f.path,
+        origSize: f.data.length,
+        mtime: f.mtime || Date.now(),
+        origIndex: f.origIndex,
+        filterId: pf.filterId,
+        filteredData: pf.data,
+        filteredSize: pf.data.length
+      });
+      totalFilteredLen += pf.data.length;
+    }
+
+    // Build Metadata Table
+    const metaRawW = new ByteWriter(ordered.length * 48 + 64);
+    for (const f of processed) {
+      const pathBytes = utf8Enc.encode(f.path);
+      metaRawW.pushVarInt(pathBytes.length);
+      metaRawW.pushBytes(pathBytes);
+      metaRawW.pushVarInt(f.origSize);
+      metaRawW.pushVarInt(f.mtime);
+      metaRawW.pushVarInt(f.origIndex);
+      metaRawW.push(f.filterId);
+      metaRawW.pushVarInt(f.filteredSize);
+    }
+    const metaRaw = metaRawW.toUint8Array();
+    let metaMode = 0, metaPayload = metaRaw;
+    if (level >= 1 && metaRaw.length >= 32) {
+      const mc = lzssRansEncode(metaRaw);
+      if (mc && mc.length < metaRaw.length) {
+        metaMode = 1;
+        metaPayload = mc;
+      }
+    }
+
+    // Concatenate filtered stream into solid buffer (or per-file chunks if non-solid)
+    const chunkSizes = [4 * 1024 * 1024, 1024 * 1024, 512 * 1024, 256 * 1024, 512 * 1024, 512 * 1024];
+    const maxChunk = chunkSizes[level];
+    const chunksRaw = [];
+    if (useSolid) {
+      const solidBuf = new Uint8Array(totalFilteredLen);
+      let off = 0;
+      for (const f of processed) {
+        solidBuf.set(f.filteredData, off);
+        off += f.filteredSize;
+      }
+      if (totalFilteredLen === 0) {
+        chunksRaw.push(new Uint8Array(0));
+      } else {
+        for (let pos = 0; pos < totalFilteredLen; pos += maxChunk) {
+          chunksRaw.push(solidBuf.subarray(pos, Math.min(totalFilteredLen, pos + maxChunk)));
+        }
+      }
+    } else {
+      for (const f of processed) {
+        if (f.filteredSize === 0) {
+          chunksRaw.push(new Uint8Array(0));
+        } else {
+          for (let pos = 0; pos < f.filteredSize; pos += maxChunk) {
+            chunksRaw.push(f.filteredData.subarray(pos, Math.min(f.filteredSize, pos + maxChunk)));
+          }
+        }
+      }
+    }
+
+    // Encode header
+    const out = new ByteWriter(Math.max(1024, totalFilteredLen >>> 1));
+    out.pushBytes(MAGIC);
+    const flags = (level & 7) | (useSolid ? 8 : 0) | 16;
+    out.push(flags);
+    out.pushVarInt(processed.length);
+    out.push(metaMode);
+    out.pushVarInt(metaRaw.length);
+    out.pushVarInt(metaPayload.length);
+    out.pushBytes(metaPayload);
+    out.pushVarInt(chunksRaw.length);
+
+    const algoUsage = {};
+    let doneBytes = 0;
+    const denomBytes = Math.max(1, totalFilteredLen);
+
+    for (let ci = 0; ci < chunksRaw.length; ci++) {
+      const chunk = chunksRaw[ci];
+      const baseProg = 0.05 + 0.93 * (doneBytes / denomBytes);
+      const spanProg = 0.93 * (chunk.length / denomBytes);
+      if (onProgress) {
+        onProgress({
+          phase: `Lv.${level} ${LEVEL_NAMES[level]} 圧縮中 (チャンク ${ci + 1}/${chunksRaw.length})`,
+          progress: baseProg
+        });
+      }
+      const res = compressChunk(chunk, level, (subP) => {
+        if (onProgress) {
+          onProgress({
+            phase: `Lv.${level} ${LEVEL_NAMES[level]} 圧縮中 (チャンク ${ci + 1}/${chunksRaw.length})`,
+            progress: baseProg + spanProg * subP
           });
         }
-      }
-
-      /* =========================================
-         2. カラーテーマ・マイルストーン定義
-         ========================================= */
-      const COLOR_THEMES = [
-        { name: 'シアン', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.35)', soft: 'rgba(56, 189, 248, 0.14)' },
-        { name: 'エメラルド', accent: '#34d399', glow: 'rgba(52, 211, 153, 0.35)', soft: 'rgba(52, 211, 153, 0.14)' },
-        { name: 'アンバー', accent: '#fbbf24', glow: 'rgba(251, 191, 36, 0.35)', soft: 'rgba(251, 191, 36, 0.14)' },
-        { name: 'バイオレット', accent: '#a78bfa', glow: 'rgba(167, 139, 250, 0.35)', soft: 'rgba(167, 139, 250, 0.14)' },
-        { name: 'ローズ', accent: '#fb7185', glow: 'rgba(251, 113, 133, 0.35)', soft: 'rgba(251, 113, 133, 0.14)' }
-      ];
-
-      const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 500, 1000];
-
-      /* =========================================
-         3. アプリケーション状態管理
-         ========================================= */
-      const STORAGE_KEY = 'mushin_assembly_state_v1';
-
-      const state = {
-        mode: 'unit', // 'unit' | 'screw' | 'box'
-        totalCount: 0,
-        tapAnywhere: true,
-        muted: false,
-        step: 0,
-        screws: [false, false, false, false],
-        isShipping: false,
-        shipTimer: null,
-        lastActionTime: 0,
-        rhythmStreak: 0,
-        rhythmDecayTimer: null,
-        resetConfirmTimer: null,
-        resetConfirming: false
-      };
-
-      const sound = new SoundEngine();
-
-      // DOM要素の取得
-      const elTotalCount = document.getElementById('totalCount');
-      const elThemeBadge = document.getElementById('themeBadge');
-      const elRhythmDots = document.getElementById('rhythmDots');
-      const elRhythmText = document.getElementById('rhythmText');
-      const elMuteBtn = document.getElementById('muteBtn');
-      const elMuteIcon = document.getElementById('muteIcon');
-      const elMuteLabel = document.getElementById('muteLabel');
-      const elResetBtn = document.getElementById('resetBtn');
-      const elResetLabel = document.getElementById('resetLabel');
-      const elModeTabs = document.querySelectorAll('.mode-tab');
-      const elTapAnywhereToggle = document.getElementById('tapAnywhereToggle');
-      const elWorkbench = document.getElementById('workbench');
-      const elConveyorTrack = document.getElementById('conveyorTrack');
-      const elWorkpieceWrapper = document.getElementById('workpieceWrapper');
-      const elFxLayer = document.getElementById('fxLayer');
-      const elMilestoneBanner = document.getElementById('milestoneBanner');
-      const elStepDots = document.getElementById('stepDots');
-      const elStepLabel = document.getElementById('stepLabel');
-
-      /* =========================================
-         4. 保存・復元・テーマ適用
-         ========================================= */
-      function loadState() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const saved = JSON.parse(raw);
-            if (typeof saved.totalCount === 'number' && saved.totalCount >= 0) {
-              state.totalCount = saved.totalCount;
-            }
-            if (['unit', 'screw', 'box'].includes(saved.mode)) {
-              state.mode = saved.mode;
-            }
-            if (typeof saved.tapAnywhere === 'boolean') {
-              state.tapAnywhere = saved.tapAnywhere;
-            }
-            if (typeof saved.muted === 'boolean') {
-              state.muted = saved.muted;
-              sound.muted = saved.muted;
-            }
-          }
-        } catch (e) {
-          // localStorage利用不可時は無視
-        }
-      }
-
-      function saveState() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({
-            totalCount: state.totalCount,
-            mode: state.mode,
-            tapAnywhere: state.tapAnywhere,
-            muted: state.muted
-          }));
-        } catch (e) {
-          // 無視
-        }
-      }
-
-      function getThemeIndex(count) {
-        if (count < 10) return 0;
-        if (count < 25) return 1;
-        if (count < 50) return 2;
-        if (count < 100) return 3;
-        return (4 + Math.floor((count - 100) / 25)) % COLOR_THEMES.length;
-      }
-
-      function applyTheme() {
-        const theme = COLOR_THEMES[getThemeIndex(state.totalCount)];
-        const root = document.documentElement;
-        root.style.setProperty('--accent', theme.accent);
-        root.style.setProperty('--accent-glow', theme.glow);
-        root.style.setProperty('--accent-soft', theme.soft);
-        elThemeBadge.textContent = theme.name;
-      }
-
-      function showMilestone(count) {
-        const theme = COLOR_THEMES[getThemeIndex(count)];
-        elMilestoneBanner.textContent = `✦ ${count}個達成！ カラー「${theme.name}」`;
-        elMilestoneBanner.classList.add('show');
-        clearTimeout(elMilestoneBanner._timer);
-        elMilestoneBanner._timer = setTimeout(() => {
-          elMilestoneBanner.classList.remove('show');
-        }, 2600);
-      }
-
-      /* =========================================
-         5. リズム・エフェクト演出
-         ========================================= */
-      function updateRhythm() {
-        const now = performance.now();
-        const delta = now - state.lastActionTime;
-        state.lastActionTime = now;
-
-        if (delta > 0 && delta < 1800) {
-          state.rhythmStreak = Math.min(state.rhythmStreak + 1, 20);
-        } else {
-          state.rhythmStreak = 1;
-        }
-
-        renderRhythm();
-
-        clearTimeout(state.rhythmDecayTimer);
-        state.rhythmDecayTimer = setTimeout(() => {
-          state.rhythmStreak = 0;
-          renderRhythm();
-        }, 2600);
-      }
-
-      function renderRhythm() {
-        const dots = elRhythmDots.children;
-        const litCount = Math.min(5, Math.ceil(state.rhythmStreak / 2));
-        for (let i = 0; i < dots.length; i++) {
-          dots[i].classList.toggle('active', i < litCount);
-        }
-        if (state.rhythmStreak >= 8) {
-          elRhythmText.textContent = 'いいペース';
-        } else if (state.rhythmStreak >= 2) {
-          elRhythmText.textContent = '作業中';
-        } else {
-          elRhythmText.textContent = '待機中';
-        }
-      }
-
-      function triggerRecoil() {
-        elWorkbench.classList.remove('recoil');
-        void elWorkbench.offsetWidth;
-        elWorkbench.classList.add('recoil');
-        setTimeout(() => elWorkbench.classList.remove('recoil'), 90);
-      }
-
-      function spawnFx(clientX, clientY, particleCount = 6) {
-        const rect = elWorkbench.getBoundingClientRect();
-        const x = (clientX != null) ? (clientX - rect.left) : (rect.width / 2);
-        const y = (clientY != null) ? (clientY - rect.top) : (rect.height / 2);
-
-        // 光のリング
-        const ring = document.createElement('div');
-        ring.className = 'fx-ring';
-        ring.style.left = x + 'px';
-        ring.style.top = y + 'px';
-        elFxLayer.appendChild(ring);
-        setTimeout(() => ring.remove(), 450);
-
-        // パーティクル
-        for (let i = 0; i < particleCount; i++) {
-          const p = document.createElement('div');
-          p.className = 'fx-particle';
-          const angle = (Math.PI * 2 * i) / particleCount + (Math.random() * 0.5 - 0.25);
-          const dist = 26 + Math.random() * 34;
-          p.style.left = x + 'px';
-          p.style.top = y + 'px';
-          p.style.setProperty('--tx', Math.cos(angle) * dist + 'px');
-          p.style.setProperty('--ty', Math.sin(angle) * dist + 'px');
-          elFxLayer.appendChild(p);
-          setTimeout(() => p.remove(), 500);
-        }
-      }
-
-      /* =========================================
-         6. 各モードのSVG描画
-         ========================================= */
-      function renderWorkpiece() {
-        if (state.mode === 'unit') {
-          elWorkpieceWrapper.innerHTML = buildUnitSVG();
-        } else if (state.mode === 'screw') {
-          elWorkpieceWrapper.innerHTML = buildScrewSVG();
-        } else {
-          elWorkpieceWrapper.innerHTML = buildBoxSVG();
-        }
-        updateStepGuide();
-      }
-
-      // モード1：ユニット組立
-      function buildUnitSVG() {
-        const s = state.step;
-        return `
-          <svg class="workpiece-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
-            <!-- ベースフレーム -->
-            <rect x="24" y="34" width="212" height="192" rx="18" fill="#1e293b" stroke="#475569" stroke-width="3"/>
-            <rect x="36" y="46" width="188" height="168" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
-            <!-- フレーム四隅のピン -->
-            <circle cx="46" cy="56" r="4" fill="#475569"/>
-            <circle cx="214" cy="56" r="4" fill="#475569"/>
-            <circle cx="46" cy="204" r="4" fill="#475569"/>
-            <circle cx="214" cy="204" r="4" fill="#475569"/>
-
-            <!-- Step 0 ターゲット: 基板スロット -->
-            ${s === 0 ? `<rect class="target-highlight" data-action="step" x="48" y="58" width="164" height="144" rx="8"/>` : ''}
-
-            <!-- パーツ1: 基板 -->
-            <g class="part-snap ${s >= 1 ? 'part-placed' : 'part-hidden'}">
-              <rect x="48" y="58" width="164" height="144" rx="8" fill="#164e63" stroke="var(--accent)" stroke-width="2"/>
-              <!-- 回路パターン -->
-              <path d="M64 80 H100 V100 M196 80 H160 V100 M64 180 H105 V160 M196 180 H155 V160" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.45" fill="none" stroke-linecap="round"/>
-              <circle cx="64" cy="80" r="3" fill="var(--accent)" opacity="0.7"/>
-              <circle cx="196" cy="80" r="3" fill="var(--accent)" opacity="0.7"/>
-              <circle cx="64" cy="180" r="3" fill="var(--accent)" opacity="0.7"/>
-              <circle cx="196" cy="180" r="3" fill="var(--accent)" opacity="0.7"/>
-              <rect x="96" y="96" width="68" height="68" rx="6" fill="#0c2d3a" stroke="#334155" stroke-width="1.5"/>
-            </g>
-
-            <!-- Step 1 ターゲット: コアチップ -->
-            ${s === 1 ? `<rect class="target-highlight" data-action="step" x="96" y="96" width="68" height="68" rx="8"/>` : ''}
-
-            <!-- パーツ2: コアチップ -->
-            <g class="part-snap ${s >= 2 ? 'part-placed' : 'part-hidden'}">
-              <rect x="100" y="100" width="60" height="60" rx="8" fill="#1e293b" stroke="var(--accent)" stroke-width="2.5"/>
-              <rect x="114" y="114" width="32" height="32" rx="4" fill="var(--accent)" opacity="0.85"/>
-              <circle cx="130" cy="130" r="6" fill="#0f172a"/>
-            </g>
-
-            <!-- Step 2 ターゲット: 保護カバー -->
-            ${s === 2 ? `<rect class="target-highlight" data-action="step" x="38" y="48" width="184" height="164" rx="12"/>` : ''}
-
-            <!-- パーツ3: 保護カバー -->
-            <g class="part-snap ${s >= 3 ? 'part-placed' : 'part-hidden'}">
-              <rect x="38" y="48" width="184" height="164" rx="12" fill="rgba(148, 163, 184, 0.16)" stroke="#94a3b8" stroke-width="2.5"/>
-              <path d="M52 62 L92 62 M52 70 L74 70" stroke="#e2e8f0" stroke-width="2" stroke-opacity="0.35" stroke-linecap="round"/>
-              <rect x="106" y="184" width="48" height="14" rx="4" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>
-            </g>
-
-            <!-- Step 3 ターゲット: ロックレバー -->
-            ${s === 3 ? `<rect class="target-highlight" data-action="step" x="94" y="174" width="72" height="34" rx="8"/>` : ''}
-
-            <!-- パーツ4: ロック完了＆ステータスLED -->
-            <g class="part-snap ${s >= 4 ? 'part-placed' : 'part-hidden'}">
-              <rect x="102" y="182" width="56" height="18" rx="5" fill="#34d399" stroke="#065f46" stroke-width="2"/>
-              <circle cx="198" cy="68" r="6" fill="#34d399"/>
-            </g>
-          </svg>
-        `;
-      }
-
-      // モード2：ネジ締め
-      function buildScrewSVG() {
-        const coords = [
-          { x: 64, y: 68 },
-          { x: 196, y: 68 },
-          { x: 64, y: 192 },
-          { x: 196, y: 192 }
-        ];
-
-        const screwsMarkup = coords.map((pos, idx) => {
-          const tight = state.screws[idx];
-          return `
-            <g class="screw-group ${tight ? 'tight' : 'loose'}" data-screw="${idx}">
-              ${!tight ? `<circle class="target-highlight" cx="${pos.x}" cy="${pos.y}" r="24"/>` : ''}
-              <circle cx="${pos.x}" cy="${pos.y}" r="16" fill="${tight ? '#334155' : '#475569'}" stroke="${tight ? '#34d399' : 'var(--accent)'}" stroke-width="2.5"/>
-              <line x1="${pos.x - 8}" y1="${pos.y}" x2="${pos.x + 8}" y2="${pos.y}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
-              <line x1="${pos.x}" y1="${pos.y - 8}" x2="${pos.x}" y2="${pos.y + 8}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
-            </g>
-          `;
-        }).join('');
-
-        const allTight = state.screws.every(Boolean);
-
-        return `
-          <svg class="workpiece-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
-            <!-- メタルプレート -->
-            <rect x="28" y="32" width="204" height="196" rx="18" fill="#1e293b" stroke="#475569" stroke-width="3"/>
-            <rect x="42" y="46" width="176" height="168" rx="10" fill="#273444" stroke="#334155" stroke-width="2"/>
-            <!-- 中央の銘板デザイン -->
-            <rect x="86" y="106" width="88" height="48" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
-            <line x1="100" y1="124" x2="160" y2="124" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
-            <line x1="112" y1="138" x2="148" y2="138" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
-            <!-- 完了インジケーター -->
-            <circle cx="130" cy="72" r="5" fill="${allTight ? '#34d399' : '#334155'}"/>
-            ${screwsMarkup}
-          </svg>
-        `;
-      }
-
-      // モード3：箱詰め＆スタンプ
-      function buildBoxSVG() {
-        const s = state.step;
-        const closed = s >= 1;
-        const taped = s >= 2;
-        const stamped = s >= 3;
-
-        return `
-          <svg class="workpiece-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
-            <!-- ダンボール本体 -->
-            <rect x="34" y="42" width="192" height="176" rx="10" fill="#926c44" stroke="#6e4f30" stroke-width="3"/>
-
-            <!-- 開いている状態の中身 -->
-            <g style="opacity: ${closed ? 0 : 1}; transition: opacity 0.2s ease;">
-              <rect x="48" y="56" width="164" height="148" rx="6" fill="#4a3520"/>
-              <!-- 中に入っている完成ユニット -->
-              <rect x="74" y="76" width="112" height="108" rx="10" fill="#1e293b" stroke="var(--accent)" stroke-width="2"/>
-              <circle cx="130" cy="130" r="18" fill="var(--accent)" opacity="0.75"/>
-            </g>
-
-            <!-- 上下フラップ -->
-            <rect class="box-flap" x="36" y="44" width="188" height="86" rx="4" fill="#b08456" stroke="#7c5a37" stroke-width="2"
-              style="transform: ${closed ? 'scaleY(1)' : 'translateY(-36px) scaleY(0.32)'};"/>
-            <rect class="box-flap" x="36" y="130" width="188" height="86" rx="4" fill="#a57a4e" stroke="#7c5a37" stroke-width="2"
-              style="transform: ${closed ? 'scaleY(1)' : 'translateY(36px) scaleY(0.32)'};"/>
-
-            <!-- Step 0 ターゲット: フラップを閉じる -->
-            ${s === 0 ? `<rect class="target-highlight" data-action="step" x="42" y="50" width="176" height="160" rx="8"/>` : ''}
-
-            <!-- Step 1 ターゲット: テープを貼る -->
-            ${s === 1 ? `<rect class="target-highlight" data-action="step" x="32" y="114" width="196" height="32" rx="6"/>` : ''}
-
-            <!-- クラフトテープ -->
-            <rect class="box-tape ${taped ? 'applied' : 'hidden'}" x="30" y="116" width="200" height="28" rx="2" fill="#e2c091" fill-opacity="0.92" stroke="#c29b67" stroke-width="1.5"/>
-
-            <!-- Step 2 ターゲット: 検品スタンプ -->
-            ${s === 2 ? `<circle class="target-highlight" data-action="step" cx="170" cy="172" r="30"/>` : ''}
-
-            <!-- 検品スタンプ -->
-            <g class="box-stamp ${stamped ? 'stamped' : 'hidden'}">
-              <circle cx="170" cy="172" r="24" fill="rgba(239, 68, 68, 0.14)" stroke="#ef4444" stroke-width="3"/>
-              <circle cx="170" cy="172" r="19" fill="none" stroke="#ef4444" stroke-width="1" stroke-dasharray="3 2"/>
-              <text x="170" y="177" text-anchor="middle" fill="#ef4444" font-size="14" font-weight="800" letter-spacing="1">検品済</text>
-            </g>
-          </svg>
-        `;
-      }
-
-      /* =========================================
-         7. ステップガイド表示
-         ========================================= */
-      function updateStepGuide() {
-        let totalSteps = 4;
-        let current = state.step;
-        let label = '';
-
-        if (state.mode === 'unit') {
-          totalSteps = 4;
-          const labels = ['① 基板をセット', '② コアチップを装着', '③ カバーを被せる', '④ ロックを締めて出荷', '出荷中…'];
-          label = labels[Math.min(current, 4)];
-        } else if (state.mode === 'screw') {
-          totalSteps = 4;
-          current = state.screws.filter(Boolean).length;
-          label = current < 4 ? `ネジを締める（残り ${4 - current} 本）` : '出荷中…';
-        } else {
-          totalSteps = 3;
-          const labels = ['① フラップを閉じる', '② テープを貼る', '③ 検品スタンプを押す', '出荷中…'];
-          label = labels[Math.min(current, 3)];
-        }
-
-        elStepLabel.textContent = label;
-        let dotsHtml = '';
-        for (let i = 0; i < totalSteps; i++) {
-          let cls = 'step-dot';
-          if (i < current) cls += ' done';
-          else if (i === current && !state.isShipping) cls += ' current';
-          dotsHtml += `<span class="${cls}"></span>`;
-        }
-        elStepDots.innerHTML = dotsHtml;
-      }
-
-      /* =========================================
-         8. 作業アクション・出荷ロジック
-         ========================================= */
-      function advanceAction(clientX = null, clientY = null, specificScrewIdx = null) {
-        // 出荷アニメーション中に連打されたら、即座に次のワークピースへ切り替えてストレスゼロにする
-        if (state.isShipping) {
-          finishShippingImmediately();
-          return;
-        }
-
-        updateRhythm();
-        triggerRecoil();
-
-        if (state.mode === 'unit') {
-          state.step += 1;
-          sound.playSnap(state.step - 1);
-          spawnFx(clientX, clientY, 7);
-          renderWorkpiece();
-          if (state.step >= 4) {
-            beginShipping();
-          }
-        } else if (state.mode === 'screw') {
-          let targetIdx = specificScrewIdx;
-          if (targetIdx === null || state.screws[targetIdx]) {
-            targetIdx = state.screws.findIndex(v => !v);
-          }
-          if (targetIdx !== -1) {
-            state.screws[targetIdx] = true;
-            const doneCount = state.screws.filter(Boolean).length;
-            sound.playScrew(doneCount - 1);
-            spawnFx(clientX, clientY, 6);
-            renderWorkpiece();
-            if (doneCount >= 4) {
-              beginShipping();
-            }
-          }
-        } else if (state.mode === 'box') {
-          state.step += 1;
-          if (state.step === 1) sound.playBoxFold();
-          else if (state.step === 2) sound.playTape();
-          else sound.playStamp();
-          spawnFx(clientX, clientY, state.step === 3 ? 10 : 6);
-          renderWorkpiece();
-          if (state.step >= 3) {
-            beginShipping();
-          }
-        }
-      }
-
-      function beginShipping() {
-        state.isShipping = true;
-        state.totalCount += 1;
-        saveState();
-
-        // カウンター更新＆バンプ
-        elTotalCount.textContent = state.totalCount;
-        elTotalCount.classList.remove('bump');
-        void elTotalCount.offsetWidth;
-        elTotalCount.classList.add('bump');
-        setTimeout(() => elTotalCount.classList.remove('bump'), 160);
-
-        // テーマ更新・マイルストーン判定
-        applyTheme();
-        if (MILESTONES.includes(state.totalCount)) {
-          showMilestone(state.totalCount);
-        }
-
-        // 出荷音
-        setTimeout(() => sound.playComplete(), 70);
-
-        // 少しだけ完成形を見せてから右へ流す
-        state.shipTimer = setTimeout(() => {
-          elWorkpieceWrapper.classList.remove('enter');
-          elWorkpieceWrapper.classList.add('exit');
-          elConveyorTrack.classList.remove('moving');
-          void elConveyorTrack.offsetWidth;
-          elConveyorTrack.classList.add('moving');
-
-          state.shipTimer = setTimeout(() => {
-            spawnNextWorkpiece();
-          }, 260);
-        }, 160);
-      }
-
-      function finishShippingImmediately() {
-        clearTimeout(state.shipTimer);
-        spawnNextWorkpiece();
-      }
-
-      function spawnNextWorkpiece() {
-        state.isShipping = false;
-        state.step = 0;
-        state.screws = [false, false, false, false];
-
-        elWorkpieceWrapper.classList.remove('exit', 'enter');
-        renderWorkpiece();
-        void elWorkpieceWrapper.offsetWidth;
-        elWorkpieceWrapper.classList.add('enter');
-      }
-
-      /* =========================================
-         9. イベントリスナー設定
-         ========================================= */
-      // 作業台のクリック／タップ
-      elWorkbench.addEventListener('pointerdown', (e) => {
-        if (e.button !== undefined && e.button !== 0) return;
-
-        // ネジを直接タップした場合
-        const screwEl = e.target.closest('[data-screw]');
-        if (state.mode === 'screw' && screwEl) {
-          const idx = parseInt(screwEl.getAttribute('data-screw'), 10);
-          if (!state.screws[idx]) {
-            advanceAction(e.clientX, e.clientY, idx);
-            return;
-          }
-        }
-
-        // ハイライト領域を直接タップした場合
-        const actionEl = e.target.closest('[data-action="step"]');
-        if (actionEl) {
-          advanceAction(e.clientX, e.clientY);
-          return;
-        }
-
-        // 「どこでもタップ」がオンなら作業台のどこでも進行
-        if (state.tapAnywhere) {
-          advanceAction(e.clientX, e.clientY);
-        }
       });
+      algoUsage[ALGO_NAMES[res.algoId]] = (algoUsage[ALGO_NAMES[res.algoId]] || 0) + 1;
+      out.pushVarInt(chunk.length);
+      out.pushVarInt(res.payload.length);
+      out.push(res.algoId);
+      out.pushBytes(res.payload);
+      doneBytes += chunk.length;
+    }
 
-      // キーボード操作（Space / Enter）
-      window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' || e.code === 'Enter') {
-          // ボタンにフォーカスがある時は二重発火を防ぐ
-          if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
-            return;
-          }
-          e.preventDefault();
-          advanceAction();
-        }
-      });
+    // Footer CRC32
+    out.pushU32LE(crc);
 
-      // モード切替タブ
-      elModeTabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const newMode = tab.getAttribute('data-mode');
-          if (newMode === state.mode) return;
-          state.mode = newMode;
-          clearTimeout(state.shipTimer);
-          elModeTabs.forEach(t => t.classList.toggle('active', t === tab));
-          saveState();
-          spawnNextWorkpiece();
+    if (onProgress) onProgress({ phase: '完了', progress: 1 });
+    return {
+      archive: out.toUint8Array(),
+      stats: {
+        level,
+        levelName: LEVEL_NAMES[level],
+        solid: useSolid,
+        fileCount: processed.length,
+        origSize: totalOrigLen,
+        compSize: out.len,
+        crc32: crc,
+        algoUsage,
+        filterUsage,
+        chunkCount: chunksRaw.length
+      }
+    };
+  }
+
+  // ---------- Archive Header Inspector (Instant, No Decompression of Payload) ----------
+  function inspectArchive(archiveU8) {
+    const r = new ByteReader(archiveU8);
+    if (archiveU8.length < 12) throw new Error('ファイルが小さすぎます (.qrk ではありません)');
+    for (let i = 0; i < 4; i++) {
+      if (r.readU8() !== MAGIC[i]) throw new Error('不正なマジックバイト (.qrk v1 形式ではありません)');
+    }
+    const flags = r.readU8();
+    const level = flags & 7;
+    const solid = !!(flags & 8);
+    const hasCrc = !!(flags & 16);
+    const fileCount = r.readVarInt();
+    const metaMode = r.readU8();
+    const metaRawLen = r.readVarInt();
+    const metaCompLen = r.readVarInt();
+    const metaComp = r.readBytes(metaCompLen);
+    const metaRaw = metaMode === 1 ? lzssRansDecode(metaComp, metaRawLen) : metaComp;
+
+    const mr = new ByteReader(metaRaw);
+    const files = [];
+    let totalOrig = 0;
+    let totalFiltered = 0;
+    for (let i = 0; i < fileCount; i++) {
+      const plen = mr.readVarInt();
+      const path = utf8Dec.decode(mr.readBytes(plen));
+      const origSize = mr.readVarInt();
+      const mtime = mr.readVarInt();
+      const origIndex = mr.readVarInt();
+      const filterId = mr.readU8();
+      const filteredSize = mr.readVarInt();
+      totalOrig += origSize;
+      totalFiltered += filteredSize;
+      files.push({ path, origSize, mtime, origIndex, filterId, filterName: FILTER_NAMES[filterId] || '?', filteredSize });
+    }
+    const chunkCount = r.readVarInt();
+    return {
+      level,
+      levelName: LEVEL_NAMES[level] || ('Lv.' + level),
+      solid,
+      hasCrc,
+      fileCount,
+      totalOrig,
+      totalFiltered,
+      archiveSize: archiveU8.length,
+      chunkCount,
+      dataOffset: r.pos,
+      files
+    };
+  }
+
+  // ---------- Full Archive Decoder (.qrk) ----------
+  function decompressArchive(archiveU8, onProgress = null) {
+    const info = inspectArchive(archiveU8);
+    const r = new ByteReader(archiveU8, info.dataOffset);
+
+    const streamBuf = new Uint8Array(info.totalFiltered);
+    let streamPos = 0;
+    const denom = Math.max(1, info.totalFiltered);
+    const algoUsage = {};
+
+    for (let ci = 0; ci < info.chunkCount; ci++) {
+      const rawLen = r.readVarInt();
+      const compLen = r.readVarInt();
+      const algoId = r.readU8();
+      const payload = r.readBytes(compLen);
+      algoUsage[ALGO_NAMES[algoId]] = (algoUsage[ALGO_NAMES[algoId]] || 0) + 1;
+
+      const baseProg = 0.03 + 0.90 * (streamPos / denom);
+      const spanProg = 0.90 * (rawLen / denom);
+      if (onProgress) {
+        onProgress({
+          phase: `${ALGO_NAMES[algoId]} 展開中 (チャンク ${ci + 1}/${info.chunkCount})`,
+          progress: baseProg
         });
-      });
-
-      // どこでもタップ切替
-      elTapAnywhereToggle.addEventListener('click', () => {
-        state.tapAnywhere = !state.tapAnywhere;
-        elTapAnywhereToggle.classList.toggle('active', state.tapAnywhere);
-        elTapAnywhereToggle.setAttribute('aria-pressed', String(state.tapAnywhere));
-        saveState();
-      });
-
-      // ミュート切替
-      function renderMuteBtn() {
-        elMuteBtn.classList.toggle('muted', state.muted);
-        elMuteIcon.textContent = state.muted ? '🔇' : '🔊';
-        elMuteLabel.textContent = state.muted ? 'ミュート' : '音あり';
       }
-
-      elMuteBtn.addEventListener('click', () => {
-        state.muted = !state.muted;
-        sound.muted = state.muted;
-        renderMuteBtn();
-        saveState();
-      });
-
-      // リセットボタン（誤操作防止の2段階クリック）
-      elResetBtn.addEventListener('click', () => {
-        if (!state.resetConfirming) {
-          state.resetConfirming = true;
-          elResetBtn.classList.add('confirm-reset');
-          elResetLabel.textContent = '本当に0にする？';
-          clearTimeout(state.resetConfirmTimer);
-          state.resetConfirmTimer = setTimeout(() => {
-            state.resetConfirming = false;
-            elResetBtn.classList.remove('confirm-reset');
-            elResetLabel.textContent = 'リセット';
-          }, 3000);
-        } else {
-          clearTimeout(state.resetConfirmTimer);
-          state.resetConfirming = false;
-          elResetBtn.classList.remove('confirm-reset');
-          elResetLabel.textContent = 'リセット';
-          state.totalCount = 0;
-          elTotalCount.textContent = '0';
-          applyTheme();
-          saveState();
+      const chunkOut = decompressChunk(payload, rawLen, algoId, (subP) => {
+        if (onProgress) {
+          onProgress({
+            phase: `${ALGO_NAMES[algoId]} 展開中 (チャンク ${ci + 1}/${info.chunkCount})`,
+            progress: baseProg + spanProg * subP
+          });
         }
       });
+      streamBuf.set(chunkOut, streamPos);
+      streamPos += rawLen;
+    }
 
-      /* =========================================
-         10. 初期化
-         ========================================= */
-      function init() {
-        loadState();
-        elTotalCount.textContent = state.totalCount;
-        elModeTabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-mode') === state.mode));
-        elTapAnywhereToggle.classList.toggle('active', state.tapAnywhere);
-        elTapAnywhereToggle.setAttribute('aria-pressed', String(state.tapAnywhere));
-        renderMuteBtn();
-        applyTheme();
-        renderWorkpiece();
+    const storedCrc = info.hasCrc ? r.readU32LE() : 0;
+    if (onProgress) onProgress({ phase: '逆プリフィルタ & CRC32検証中...', progress: 0.95 });
+
+    // Reconstruct individual files & verify CRC32
+    let fPos = 0;
+    let calcCrc = 0;
+    const extracted = [];
+    for (const meta of info.files) {
+      const fSlice = streamBuf.subarray(fPos, fPos + meta.filteredSize);
+      fPos += meta.filteredSize;
+      const origData = applyInverseFilter(fSlice, meta.filterId, meta.origSize);
+      calcCrc = crc32Update(calcCrc, origData);
+      extracted.push({
+        path: meta.path,
+        origSize: meta.origSize,
+        mtime: meta.mtime,
+        origIndex: meta.origIndex,
+        filterName: meta.filterName,
+        data: origData
+      });
+    }
+
+    const crcOk = !info.hasCrc || (calcCrc === storedCrc);
+    if (!crcOk) {
+      throw new Error(`CRC32不一致: 期待=${storedCrc.toString(16)} 計算=${calcCrc.toString(16)}`);
+    }
+
+    // Restore original order for display
+    extracted.sort((a, b) => a.origIndex - b.origIndex);
+    if (onProgress) onProgress({ phase: '展開・検証完了', progress: 1 });
+
+    return {
+      info,
+      files: extracted,
+      crc32: calcCrc,
+      crcOk,
+      algoUsage
+    };
+  }
+
+  // ---------- Pure-JS Store-ZIP Builder (for 1-click multi-file export on Safari/iOS/PC) ----------
+  function buildStoreZip(files) {
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const f of files) {
+      const nameBytes = utf8Enc.encode(f.path.replace(/^\/+/, ''));
+      const data = f.data;
+      const crc = crc32Update(0, data);
+
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const dv = new DataView(lh.buffer);
+      dv.setUint32(0, 0x04034b50, true);
+      dv.setUint16(4, 20, true);
+      dv.setUint16(6, 0x0800, true); // UTF-8 flag
+      dv.setUint16(8, 0, true);      // STORE
+      dv.setUint16(10, 0, true);
+      dv.setUint16(12, 0x21, true);
+      dv.setUint32(14, crc, true);
+      dv.setUint32(18, data.length, true);
+      dv.setUint32(22, data.length, true);
+      dv.setUint16(26, nameBytes.length, true);
+      dv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      localParts.push(lh, data);
+
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cdv = new DataView(ch.buffer);
+      cdv.setUint32(0, 0x02014b50, true);
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(8, 0x0800, true);
+      cdv.setUint16(10, 0, true);
+      cdv.setUint16(12, 0, true);
+      cdv.setUint16(14, 0x21, true);
+      cdv.setUint32(16, crc, true);
+      cdv.setUint32(20, data.length, true);
+      cdv.setUint32(24, data.length, true);
+      cdv.setUint16(28, nameBytes.length, true);
+      cdv.setUint16(30, 0, true);
+      cdv.setUint16(32, 0, true);
+      cdv.setUint16(34, 0, true);
+      cdv.setUint16(36, 0, true);
+      cdv.setUint32(38, 0, true);
+      cdv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + data.length;
+    }
+
+    let centralSize = 0;
+    for (const c of centralParts) centralSize += c.length;
+
+    const eocd = new Uint8Array(22);
+    const edv = new DataView(eocd.buffer);
+    edv.setUint32(0, 0x06054b50, true);
+    edv.setUint16(4, 0, true);
+    edv.setUint16(6, 0, true);
+    edv.setUint16(8, files.length, true);
+    edv.setUint16(10, files.length, true);
+    edv.setUint32(12, centralSize, true);
+    edv.setUint32(16, offset, true);
+    edv.setUint16(20, 0, true);
+
+    const totalLen = offset + centralSize + 22;
+    const zip = new Uint8Array(totalLen);
+    let p = 0;
+    for (const part of localParts) { zip.set(part, p); p += part.length; }
+    for (const part of centralParts) { zip.set(part, p); p += part.length; }
+    zip.set(eocd, p);
+    return zip;
+  }
+
+  return {
+    MAGIC,
+    LEVEL_NAMES,
+    ALGO_NAMES,
+    FILTER_NAMES,
+    detectFileType,
+    crc32Update,
+    compressArchive,
+    inspectArchive,
+    decompressArchive,
+    buildStoreZip
+  };
+}
+
+/* ============================================================================
+ *  WEB WORKER RUNNER (with Automatic Main-Thread Fallback)
+ * ============================================================================ */
+const LocalQuark = createQuarkEngine();
+
+function runInWorker(taskType, payload, onProgress) {
+  return new Promise((resolve, reject) => {
+    let worker = null;
+    try {
+      const workerCode = `
+        const QUARK = (${createQuarkEngine.toString()})();
+        self.onmessage = function(e) {
+          const { taskType, payload } = e.data;
+          try {
+            const report = (p) => self.postMessage({ type: 'progress', data: p });
+            if (taskType === 'compress') {
+              const t0 = performance.now();
+              const res = QUARK.compressArchive(payload.files, payload.options, report);
+              const t1 = performance.now();
+              let verifyMs = null;
+              if (payload.verify) {
+                report({ phase: '完全可逆チェック (展開・CRC32照合中)...', progress: 0.98 });
+                const v0 = performance.now();
+                const dec = QUARK.decompressArchive(res.archive);
+                const v1 = performance.now();
+                verifyMs = v1 - v0;
+                if (dec.files.length !== payload.files.length) throw new Error('検証失敗: ファイル数不一致');
+                for (let i = 0; i < dec.files.length; i++) {
+                  const a = dec.files[i].data, b = payload.files[i].data;
+                  if (a.length !== b.length) throw new Error('検証失敗: サイズ不一致 ' + dec.files[i].path);
+                  for (let k = 0; k < a.length; k++) {
+                    if (a[k] !== b[k]) throw new Error('検証失敗: バイト不一致 ' + dec.files[i].path + ' @' + k);
+                  }
+                }
+              }
+              self.postMessage({ type: 'done', data: { ...res, elapsedMs: t1 - t0, verifyMs } }, [res.archive.buffer]);
+            } else if (taskType === 'decompress') {
+              const t0 = performance.now();
+              const res = QUARK.decompressArchive(payload.archive, report);
+              const t1 = performance.now();
+              const transfers = Array.from(new Set(res.files.map(f => f.data.buffer)));
+              self.postMessage({ type: 'done', data: { ...res, elapsedMs: t1 - t0 } }, transfers);
+            }
+          } catch (err) {
+            self.postMessage({ type: 'error', message: err && err.message ? err.message : String(err) });
+          }
+        };
+      `;
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      worker = new Worker(url);
+      let finished = false;
+      const cleanup = () => {
+        if (worker) { worker.terminate(); worker = null; }
+        URL.revokeObjectURL(url);
+      };
+      worker.onmessage = (e) => {
+        const msg = e.data;
+        if (msg.type === 'progress') {
+          if (onProgress) onProgress(msg.data);
+        } else if (msg.type === 'done') {
+          finished = true; cleanup(); resolve(msg.data);
+        } else if (msg.type === 'error') {
+          finished = true; cleanup(); reject(new Error(msg.message));
+        }
+      };
+      worker.onerror = (err) => {
+        if (!finished) { finished = true; cleanup(); reject(new Error(err.message || 'Worker error')); }
+      };
+      // Expose cancel hook
+      if (payload._cancelRef) {
+        payload._cancelRef.cancel = () => {
+          if (!finished) { finished = true; cleanup(); reject(new Error('CANCELLED')); }
+        };
       }
+      const cleanPayload = { ...payload };
+      delete cleanPayload._cancelRef;
+      worker.postMessage({ taskType, payload: cleanPayload });
+    } catch (e) {
+      // Fallback to main thread
+      setTimeout(() => {
+        try {
+          if (taskType === 'compress') {
+            const t0 = performance.now();
+            const res = LocalQuark.compressArchive(payload.files, payload.options, onProgress);
+            const t1 = performance.now();
+            let verifyMs = null;
+            if (payload.verify) {
+              const v0 = performance.now();
+              LocalQuark.decompressArchive(res.archive);
+              verifyMs = performance.now() - v0;
+            }
+            resolve({ ...res, elapsedMs: t1 - t0, verifyMs });
+          } else if (taskType === 'decompress') {
+            const t0 = performance.now();
+            const res = LocalQuark.decompressArchive(payload.archive, onProgress);
+            resolve({ ...res, elapsedMs: performance.now() - t0 });
+          }
+        } catch (err) {
+          reject(err);
+        }
+      }, 20);
+    }
+  });
+}
 
-      window.addEventListener('DOMContentLoaded', init);
-    })();
-  </script>
+/* ============================================================================
+ *  UI CONTROLLER & DOWNLOAD HUB
+ * ============================================================================ */
+const $ = (id) => document.getElementById(id);
+
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(2) + ' KB';
+  if (n < 1073741824) return (n / 1048576).toFixed(2) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+}
+function fmtMs(ms) {
+  if (ms < 1000) return ms.toFixed(1) + ' ms';
+  return (ms / 1000).toFixed(2) + ' s';
+}
+function flashEl(el, cls = 'flash-ok', tempText = null) {
+  const orig = el.textContent;
+  el.classList.add(cls);
+  if (tempText !== null) el.textContent = tempText;
+  setTimeout(() => {
+    el.classList.remove(cls);
+    if (tempText !== null) el.textContent = orig;
+  }, 550);
+}
+function downloadBlob(u8OrBlob, filename, mime = 'application/octet-stream') {
+  const blob = u8OrBlob instanceof Blob ? u8OrBlob : new Blob([u8OrBlob], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+}
+
+// ---------- Tabs ----------
+$('mainTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.tab-btn');
+  if (!btn) return;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  $('panel-' + btn.dataset.tab).classList.add('active');
+});
+
+// ---------- Sample Dataset Generator ----------
+function generateSampleFiles() {
+  const enc = new TextEncoder();
+  const htmlSample = [];
+  for (let i = 0; i < 65; i++) {
+    htmlSample.push(`<section class="stage-card" data-stage-id="${i}">
+  <h2 class="stage-title">Arena Sector ${i} — Physics &amp; Collision Config</h2>
+  <p class="stage-desc">Adaptive gravity=${(9.8 + (i % 5) * 0.25).toFixed(2)}, friction=0.84, bounce=0.18, respawnCooldown=${5 + (i % 4)}s.</p>
+  <button class="btn-play" onclick="launchStage(${i})">Play Sector ${i}</button>
+</section>`);
+  }
+  const jsSample = [];
+  for (let i = 0; i < 90; i++) {
+    jsSample.push(`function updateEntity_${i}(player, dt, world) {
+  const accel = world.gravity * dt;
+  player.vy -= accel;
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+  player.z += player.vz * dt;
+  if (player.y < world.floorY) { player.y = world.floorY; player.vy = 0; player.grounded = true; }
+  return { id: ${i}, x: player.x, y: player.y, z: player.z, grounded: player.grounded };
+}`);
+  }
+  const jsonItems = [];
+  for (let i = 0; i < 160; i++) {
+    jsonItems.push({
+      id: 1000 + i,
+      name: `tile_hex_${String(i).padStart(3, '0')}`,
+      layer: i % 4,
+      color: ['#38bdf8', '#fbbf24', '#fb923c', '#34d399'][i % 4],
+      cooldown: 5.0 + (i % 5) * 0.5,
+      active: i % 3 !== 0,
+      tags: ['solid', 'respawn', 'hex-arena']
+    });
+  }
+  const jaText = Array.from({ length: 80 }, (_, i) =>
+    `[ログ #${String(i + 1).padStart(3, '0')}] QUARK形式の適応型圧縮テストデータです。似た構造のファイル同士をソリッド結合し、単語トークン化と高次文脈予測を組み合わせることで、従来のZIPやDEFLATEを超える圧縮率を実現します。\n`
+  ).join('');
+
+  // Smooth 64x64 RGBA gradient image data (tests Delta-4 prefilter!)
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const idx = (y * 64 + x) * 4;
+      rgba[idx] = (x * 4) & 255;
+      rgba[idx + 1] = (y * 4) & 255;
+      rgba[idx + 2] = ((x + y) * 2) & 255;
+      rgba[idx + 3] = 255;
+    }
+  }
+
+  return [
+    { path: 'demo_project/index.html', data: enc.encode(htmlSample.join('\n')), mtime: Date.now() },
+    { path: 'demo_project/src/physics.js', data: enc.encode(jsSample.join('\n')), mtime: Date.now() },
+    { path: 'demo_project/data/tiles.json', data: enc.encode(JSON.stringify(jsonItems, null, 2)), mtime: Date.now() },
+    { path: 'demo_project/docs/readme_ja.txt', data: enc.encode(jaText), mtime: Date.now() },
+    { path: 'demo_project/assets/gradient_64x64.rgba', data: rgba, mtime: Date.now() }
+  ];
+}
+
+// ---------- Compress State ----------
+let compFiles = [];
+let selectedLevel = 2;
+let lastCompressed = null;
+let compCancelRef = null;
+
+function renderCompFiles() {
+  const list = $('compFileList');
+  let total = 0;
+  for (const f of compFiles) total += f.data.length;
+  $('compSummary').textContent = `${compFiles.length} files / ${fmtBytes(total)}`;
+  $('btnCompress').disabled = compFiles.length === 0;
+  if (compFiles.length === 0) {
+    list.classList.add('hidden');
+    list.innerHTML = '';
+    return;
+  }
+  list.classList.remove('hidden');
+  list.innerHTML = compFiles.map((f, idx) => {
+    const info = LocalQuark.detectFileType(f.path, f.data);
+    const tagCls = info.kind === 'code' ? 'tag-code' : info.kind === 'text' ? 'tag-text' : info.kind === 'compressed' ? 'tag-comp' : 'tag-bin';
+    return `<div class="file-item">
+      <span class="file-path">${escapeHtml(f.path)}</span>
+      <span class="file-meta">
+        <span class="tag ${tagCls}">${info.kind.toUpperCase()}</span>
+        <span>${fmtBytes(f.data.length)}</span>
+        <button class="btn btn-sm" data-rm="${idx}" style="padding:2px 7px;">×</button>
+      </span>
+    </div>`;
+  }).join('');
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+$('compFileList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-rm]');
+  if (!btn) return;
+  compFiles.splice(Number(btn.dataset.rm), 1);
+  renderCompFiles();
+});
+
+async function addFileList(fileList) {
+  let added = 0;
+  for (const f of fileList) {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    const path = f.webkitRelativePath || f.name;
+    // Deduplicate path by replacing
+    const existing = compFiles.findIndex(x => x.path === path);
+    const entry = { path, data: buf, mtime: f.lastModified || Date.now() };
+    if (existing >= 0) compFiles[existing] = entry;
+    else compFiles.push(entry);
+    added++;
+  }
+  if (added > 0) {
+    if (compFiles.length === 1 && $('archiveName').value === 'archive.qrk') {
+      $('archiveName').value = compFiles[0].path.split('/').pop() + '.qrk';
+    }
+    renderCompFiles();
+    flashEl($('compDropzone'), 'flash-ok');
+  }
+}
+
+async function traverseEntry(entry, prefix = '') {
+  if (entry.isFile) {
+    return new Promise((resolve) => {
+      entry.file(async (file) => {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        resolve([{ path: prefix + file.name, data: buf, mtime: file.lastModified || Date.now() }]);
+      }, () => resolve([]));
+    });
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    const entries = [];
+    await new Promise((resolve) => {
+      const readBatch = () => {
+        reader.readEntries((batch) => {
+          if (!batch.length) resolve();
+          else { entries.push(...batch); readBatch(); }
+        }, () => resolve());
+      };
+      readBatch();
+    });
+    let out = [];
+    for (const child of entries) {
+      out = out.concat(await traverseEntry(child, prefix + entry.name + '/'));
+    }
+    return out;
+  }
+  return [];
+}
+
+const compDz = $('compDropzone');
+compDz.addEventListener('click', () => $('inputFiles').click());
+compDz.addEventListener('dragover', (e) => { e.preventDefault(); compDz.classList.add('dragover'); });
+compDz.addEventListener('dragleave', () => compDz.classList.remove('dragover'));
+compDz.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  compDz.classList.remove('dragover');
+  const items = e.dataTransfer.items;
+  if (items && items.length && items[0].webkitGetAsEntry) {
+    let gathered = [];
+    for (const item of items) {
+      const entry = item.webkitGetAsEntry();
+      if (entry) gathered = gathered.concat(await traverseEntry(entry, ''));
+    }
+    for (const g of gathered) {
+      const ex = compFiles.findIndex(x => x.path === g.path);
+      if (ex >= 0) compFiles[ex] = g;
+      else compFiles.push(g);
+    }
+    if (gathered.length) {
+      renderCompFiles();
+      flashEl(compDz, 'flash-ok');
+    }
+  } else if (e.dataTransfer.files && e.dataTransfer.files.length) {
+    await addFileList(e.dataTransfer.files);
+  }
+});
+
+$('btnAddFiles').addEventListener('click', () => $('inputFiles').click());
+$('btnAddFolder').addEventListener('click', () => $('inputFolder').click());
+$('inputFiles').addEventListener('change', async (e) => { await addFileList(e.target.files); e.target.value = ''; });
+$('inputFolder').addEventListener('change', async (e) => { await addFileList(e.target.files); e.target.value = ''; });
+$('btnLoadSample').addEventListener('click', () => {
+  const samples = generateSampleFiles();
+  for (const s of samples) {
+    const ex = compFiles.findIndex(x => x.path === s.path);
+    if (ex >= 0) compFiles[ex] = s;
+    else compFiles.push(s);
+  }
+  $('archiveName').value = 'demo_project.qrk';
+  renderCompFiles();
+  flashEl($('btnLoadSample'), 'flash-ok', '追加しました');
+});
+$('btnClearFiles').addEventListener('click', () => {
+  compFiles = [];
+  lastCompressed = null;
+  $('archiveName').value = 'archive.qrk';
+  $('compResultCard').classList.add('hidden');
+  renderCompFiles();
+});
+
+$('levelGrid').addEventListener('click', (e) => {
+  const card = e.target.closest('.level-card');
+  if (!card) return;
+  selectedLevel = Number(card.dataset.level);
+  document.querySelectorAll('.level-card').forEach(c => c.classList.remove('selected'));
+  card.classList.add('selected');
+});
+
+$('btnCompress').addEventListener('click', async () => {
+  if (!compFiles.length) return;
+  $('btnCompress').disabled = true;
+  $('btnCancelComp').classList.remove('hidden');
+  $('compProgress').classList.add('visible');
+  $('compResultCard').classList.add('hidden');
+  $('compProgBar').style.width = '2%';
+  $('compProgPct').textContent = '2%';
+  $('compProgText').textContent = 'エンジン起動中...';
+
+  compCancelRef = {};
+  try {
+    const res = await runInWorker('compress', {
+      files: compFiles,
+      options: {
+        level: selectedLevel,
+        solid: $('optSolid').checked,
+        prefilter: $('optPrefilter').checked
+      },
+      verify: $('optVerify').checked,
+      _cancelRef: compCancelRef
+    }, (p) => {
+      const pct = Math.min(100, Math.round((p.progress || 0) * 100));
+      $('compProgBar').style.width = pct + '%';
+      $('compProgPct').textContent = pct + '%';
+      $('compProgText').textContent = p.phase || '処理中...';
+    });
+
+    lastCompressed = {
+      name: ($('archiveName').value.trim() || 'archive.qrk').replace(/(\.qrk)?$/i, '.qrk'),
+      archive: res.archive,
+      stats: res.stats
+    };
+
+    const orig = res.stats.origSize;
+    const comp = res.stats.compSize;
+    const ratioPct = orig > 0 ? (comp / orig * 100) : 100;
+    const savePct = orig > 0 ? ((1 - comp / orig) * 100) : 0;
+    const mbps = res.elapsedMs > 0 ? (orig / 1048576) / (res.elapsedMs / 1000) : 0;
+
+    $('resOrigSize').textContent = fmtBytes(orig);
+    $('resCompSize').textContent = fmtBytes(comp);
+    $('resRatio').textContent = `${savePct >= 0 ? '-' : '+'}${Math.abs(savePct).toFixed(1)}% (${ratioPct.toFixed(1)}%)`;
+    $('resTime').textContent = `${fmtMs(res.elapsedMs)} (${mbps.toFixed(2)} MB/s)`;
+    $('compVerifyBadge').textContent = res.verifyMs !== null
+      ? `100% BIT-EXACT (展開 ${fmtMs(res.verifyMs)})`
+      : `CRC32: ${res.stats.crc32.toString(16).toUpperCase().padStart(8, '0')}`;
+
+    const chips = [];
+    chips.push(`Lv.${res.stats.level} ${res.stats.levelName}`);
+    if (res.stats.solid) chips.push('SMART-SOLID');
+    for (const [k, v] of Object.entries(res.stats.algoUsage)) chips.push(`ALGO:${k}×${v}`);
+    for (const [k, v] of Object.entries(res.stats.filterUsage)) if (k !== 'NONE') chips.push(`PRE:${k}×${v}`);
+    $('resAlgoChips').innerHTML = chips.map(c => `<span class="chip">${escapeHtml(c)}</span>`).join('');
+    $('compResultCard').classList.remove('hidden');
+  } catch (err) {
+    if (err.message !== 'CANCELLED') {
+      $('compProgText').textContent = 'エラー: ' + err.message;
+    } else {
+      $('compProgText').textContent = 'キャンセルしました';
+    }
+  } finally {
+    $('btnCompress').disabled = compFiles.length === 0;
+    $('btnCancelComp').classList.add('hidden');
+    compCancelRef = null;
+  }
+});
+
+$('btnCancelComp').addEventListener('click', () => {
+  if (compCancelRef && compCancelRef.cancel) compCancelRef.cancel();
+});
+
+$('btnDownloadQrk').addEventListener('click', () => {
+  if (!lastCompressed) return;
+  downloadBlob(lastCompressed.archive, lastCompressed.name);
+  flashEl($('btnDownloadQrk'), 'flash-ok', '保存しました');
+});
+
+$('btnSendToExtract').addEventListener('click', () => {
+  if (!lastCompressed) return;
+  loadQrkForExtract(lastCompressed.name, lastCompressed.archive);
+  document.querySelector('[data-tab="extract"]').click();
+});
+
+// ---------- Extract State ----------
+let currentQrk = null;
+let extractedFiles = null;
+let extCancelRef = null;
+
+function loadQrkForExtract(name, u8) {
+  try {
+    const info = LocalQuark.inspectArchive(u8);
+    currentQrk = { name, data: u8, info };
+    extractedFiles = null;
+    $('extInfoCard').classList.remove('hidden');
+    $('extFileName').textContent = name;
+    $('extLevelBadge').textContent = `Lv.${info.level} ${info.levelName}` + (info.solid ? ' / SOLID' : '');
+    $('extCount').textContent = `${info.fileCount} files`;
+    $('extArchiveSize').textContent = fmtBytes(info.archiveSize);
+    $('extOrigTotal').textContent = fmtBytes(info.totalOrig);
+    $('extStatus').textContent = 'ヘッダ解析済み';
+    $('btnSaveAllZip').classList.add('hidden');
+    $('btnSaveToDir').classList.add('hidden');
+    $('extPreview').classList.remove('visible');
+    $('extProgress').classList.remove('visible');
+    renderExtList(info.files, false);
+    flashEl($('extDropzone'), 'flash-ok');
+  } catch (err) {
+    flashEl($('extDropzone'), 'flash-err');
+    $('extInfoCard').classList.remove('hidden');
+    $('extFileName').textContent = '読み込みエラー: ' + err.message;
+    $('extFileList').innerHTML = '';
+  }
+}
+
+function renderExtList(files, isExtracted) {
+  $('extFileList').innerHTML = files.map((f, idx) => `
+    <div class="file-item">
+      <span class="file-path">${escapeHtml(f.path)}</span>
+      <span class="file-meta">
+        ${f.filterName && f.filterName !== 'NONE' ? `<span class="tag tag-code">${f.filterName}</span>` : ''}
+        <span>${fmtBytes(f.origSize)}</span>
+        ${isExtracted ? `<button class="btn btn-sm" data-prev="${idx}">プレビュー</button><button class="btn btn-sm" data-dl="${idx}">保存</button>` : ''}
+      </span>
+    </div>
+  `).join('');
+}
+
+const extDz = $('extDropzone');
+extDz.addEventListener('click', () => $('inputQrk').click());
+extDz.addEventListener('dragover', (e) => { e.preventDefault(); extDz.classList.add('dragover'); });
+extDz.addEventListener('dragleave', () => extDz.classList.remove('dragover'));
+extDz.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  extDz.classList.remove('dragover');
+  const file = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) loadQrkForExtract(file.name, new Uint8Array(await file.arrayBuffer()));
+});
+$('btnPickQrk').addEventListener('click', () => $('inputQrk').click());
+$('inputQrk').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (file) loadQrkForExtract(file.name, new Uint8Array(await file.arrayBuffer()));
+  e.target.value = '';
+});
+
+$('btnDecompress').addEventListener('click', async () => {
+  if (!currentQrk) return;
+  $('btnDecompress').disabled = true;
+  $('btnCancelExt').classList.remove('hidden');
+  $('extProgress').classList.add('visible');
+  $('extProgBar').style.width = '5%';
+  $('extProgPct').textContent = '5%';
+  $('extProgText').textContent = '展開開始...';
+
+  extCancelRef = {};
+  try {
+    const res = await runInWorker('decompress', {
+      archive: currentQrk.data,
+      _cancelRef: extCancelRef
+    }, (p) => {
+      const pct = Math.min(100, Math.round((p.progress || 0) * 100));
+      $('extProgBar').style.width = pct + '%';
+      $('extProgPct').textContent = pct + '%';
+      $('extProgText').textContent = p.phase || '展開中...';
+    });
+    extractedFiles = res.files;
+    const mbps = res.elapsedMs > 0 ? (res.info.totalOrig / 1048576) / (res.elapsedMs / 1000) : 0;
+    $('extStatus').textContent = `${fmtMs(res.elapsedMs)} (${mbps.toFixed(1)} MB/s) OK`;
+    renderExtList(extractedFiles, true);
+    $('btnSaveAllZip').classList.remove('hidden');
+    if (typeof window.showDirectoryPicker === 'function') {
+      $('btnSaveToDir').classList.remove('hidden');
+    }
+  } catch (err) {
+    $('extStatus').textContent = err.message === 'CANCELLED' ? 'キャンセル' : ('エラー: ' + err.message);
+  } finally {
+    $('btnDecompress').disabled = false;
+    $('btnCancelExt').classList.add('hidden');
+    extCancelRef = null;
+  }
+});
+
+$('btnCancelExt').addEventListener('click', () => {
+  if (extCancelRef && extCancelRef.cancel) extCancelRef.cancel();
+});
+
+$('extFileList').addEventListener('click', (e) => {
+  if (!extractedFiles) return;
+  const dlBtn = e.target.closest('[data-dl]');
+  if (dlBtn) {
+    const f = extractedFiles[Number(dlBtn.dataset.dl)];
+    downloadBlob(f.data, f.path.split('/').pop());
+    flashEl(dlBtn, 'flash-ok', 'OK');
+    return;
+  }
+  const prevBtn = e.target.closest('[data-prev]');
+  if (prevBtn) {
+    const f = extractedFiles[Number(prevBtn.dataset.prev)];
+    const box = $('extPreview');
+    box.classList.add('visible');
+    const ext = (f.path.split('.').pop() || '').toLowerCase();
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
+      const mime = ext === 'svg' ? 'image/svg+xml' : ('image/' + (ext === 'jpg' ? 'jpeg' : ext));
+      const url = URL.createObjectURL(new Blob([f.data], { type: mime }));
+      box.innerHTML = `<div style="margin-bottom:8px;color:var(--text-muted);">${escapeHtml(f.path)} (${fmtBytes(f.data.length)})</div><img class="preview-img" src="${url}">`;
+    } else {
+      const slice = f.data.subarray(0, Math.min(f.data.length, 32768));
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(slice);
+      box.textContent = `=== ${f.path} (${fmtBytes(f.data.length)}${f.data.length > 32768 ? ' / 先頭32KB表示' : ''}) ===\n\n` + text;
+    }
+  }
+});
+
+$('btnSaveAllZip').addEventListener('click', () => {
+  if (!extractedFiles) return;
+  const zipU8 = LocalQuark.buildStoreZip(extractedFiles);
+  const outName = (currentQrk.name.replace(/\.qrk$/i, '') || 'extracted') + '.zip';
+  downloadBlob(zipU8, outName, 'application/zip');
+  flashEl($('btnSaveAllZip'), 'flash-ok', 'ZIP保存済み');
+});
+
+$('btnSaveToDir').addEventListener('click', async () => {
+  if (!extractedFiles || typeof window.showDirectoryPicker !== 'function') return;
+  try {
+    const rootDir = await window.showDirectoryPicker({ mode: 'readwrite' });
+    for (const f of extractedFiles) {
+      const parts = f.path.replace(/^\/+/, '').split('/').filter(Boolean);
+      let dir = rootDir;
+      for (let i = 0; i < parts.length - 1; i++) {
+        dir = await dir.getDirectoryHandle(parts[i], { create: true });
+      }
+      const fh = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+      const ws = await fh.createWritable();
+      await ws.write(f.data);
+      await ws.close();
+    }
+    flashEl($('btnSaveToDir'), 'flash-ok', '書き出し完了');
+  } catch (err) {
+    if (err.name !== 'AbortError') $('extStatus').textContent = '書き出しエラー: ' + err.message;
+  }
+});
+
+// ---------- Benchmark & Self-Test ----------
+let benchCancelled = false;
+let benchCancelRef = null;
+
+async function nativeDeflateBench(files) {
+  if (typeof CompressionStream === 'undefined') return null;
+  let totalLen = 0;
+  for (const f of files) totalLen += f.data.length;
+  const concat = new Uint8Array(totalLen);
+  let off = 0;
+  for (const f of files) { concat.set(f.data, off); off += f.data.length; }
+
+  const t0 = performance.now();
+  const cs = new CompressionStream('deflate-raw');
+  const w = cs.writable.getWriter();
+  w.write(concat);
+  w.close();
+  const compBuf = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  const t1 = performance.now();
+
+  const d0 = performance.now();
+  const ds = new DecompressionStream('deflate-raw');
+  const dw = ds.writable.getWriter();
+  dw.write(compBuf);
+  dw.close();
+  const decBuf = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  const d1 = performance.now();
+
+  let ok = decBuf.length === concat.length;
+  if (ok) for (let i = 0; i < concat.length; i++) if (decBuf[i] !== concat[i]) { ok = false; break; }
+  return { name: 'DEFLATE (ZIP相当)', size: compBuf.length, compMs: t1 - t0, decMs: d1 - d0, ok, isRef: true };
+}
+
+$('btnRunBench').addEventListener('click', async () => {
+  const dataset = compFiles.length > 0 ? compFiles : generateSampleFiles();
+  const includeMax = $('benchIncludeMax').checked;
+  const levels = includeMax ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4];
+
+  benchCancelled = false;
+  $('btnRunBench').disabled = true;
+  $('btnCancelBench').classList.remove('hidden');
+  $('benchProgress').classList.add('visible');
+  $('benchTable').classList.remove('hidden');
+  $('benchBody').innerHTML = '';
+
+  let totalOrig = 0;
+  for (const f of dataset) totalOrig += f.data.length;
+
+  const rows = [];
+  const renderRows = () => {
+    let minSize = Infinity;
+    for (const r of rows) if (!r.isRef && r.size < minSize) minSize = r.size;
+    $('benchBody').innerHTML = rows.map(r => {
+      const pct = totalOrig > 0 ? (r.size / totalOrig * 100) : 100;
+      const barW = Math.min(100, pct);
+      const fillCls = r.isRef ? 'ref' : (r.size === minSize ? 'best' : '');
+      return `<tr>
+        <td style="font-family:var(--sans);font-weight:600;">${escapeHtml(r.name)}</td>
+        <td>${fmtBytes(r.size)}</td>
+        <td style="${r.size === minSize && !r.isRef ? 'color:var(--ok);font-weight:700;' : ''}">${pct.toFixed(2)}%</td>
+        <td class="bar-cell"><div class="mini-bar-bg"><div class="mini-bar-fill ${fillCls}" style="width:${barW}%"></div></div></td>
+        <td>${fmtMs(r.compMs)}</td>
+        <td>${fmtMs(r.decMs)}</td>
+        <td style="color:${r.ok ? 'var(--ok)' : 'var(--err)'};font-weight:700;">${r.ok ? 'PASS' : 'FAIL'}</td>
+      </tr>`;
+    }).join('');
+  };
+
+  try {
+    // 1. Native DEFLATE reference
+    $('benchProgText').textContent = 'DEFLATE (ZIP相当) 計測中...';
+    $('benchProgBar').style.width = '5%';
+    $('benchProgPct').textContent = '5%';
+    const defRes = await nativeDeflateBench(dataset);
+    if (defRes) { rows.push(defRes); renderRows(); }
+
+    // 2. QUARK Lv.0..Lv.5
+    for (let idx = 0; idx < levels.length; idx++) {
+      if (benchCancelled) break;
+      const lv = levels[idx];
+      const baseP = 10 + (idx / levels.length) * 90;
+      benchCancelRef = {};
+      const cRes = await runInWorker('compress', {
+        files: dataset,
+        options: { level: lv, solid: lv >= 2, prefilter: lv >= 2 },
+        verify: false,
+        _cancelRef: benchCancelRef
+      }, (p) => {
+        const pct = Math.min(99, Math.round(baseP + (p.progress || 0) * (45 / levels.length)));
+        $('benchProgBar').style.width = pct + '%';
+        $('benchProgPct').textContent = pct + '%';
+        $('benchProgText').textContent = `QUARK Lv.${lv} ${LocalQuark.LEVEL_NAMES[lv]} 圧縮中...`;
+      });
+      if (benchCancelled) break;
+      benchCancelRef = {};
+      const dRes = await runInWorker('decompress', {
+        archive: cRes.archive,
+        _cancelRef: benchCancelRef
+      }, (p) => {
+        const pct = Math.min(99, Math.round(baseP + (45 + (p.progress || 0) * 45) / levels.length));
+        $('benchProgBar').style.width = pct + '%';
+        $('benchProgPct').textContent = pct + '%';
+        $('benchProgText').textContent = `QUARK Lv.${lv} ${LocalQuark.LEVEL_NAMES[lv]} 展開検証中...`;
+      });
+
+      // Exact byte check
+      let ok = dRes.crcOk && dRes.files.length === dataset.length;
+      if (ok) {
+        for (let fi = 0; fi < dataset.length; fi++) {
+          const a = dRes.files[fi].data, b = dataset[fi].data;
+          if (a.length !== b.length) { ok = false; break; }
+          for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) { ok = false; break; }
+          if (!ok) break;
+        }
+      }
+      rows.push({
+        name: `QUARK Lv.${lv} (${LocalQuark.LEVEL_NAMES[lv]})`,
+        size: cRes.archive.length,
+        compMs: cRes.elapsedMs,
+        decMs: dRes.elapsedMs,
+        ok,
+        isRef: false
+      });
+      renderRows();
+    }
+    $('benchProgBar').style.width = '100%';
+    $('benchProgPct').textContent = '100%';
+    $('benchProgText').textContent = benchCancelled ? '中止しました' : `計測完了 (元合計: ${fmtBytes(totalOrig)})`;
+  } catch (err) {
+    $('benchProgText').textContent = err.message === 'CANCELLED' ? '中止しました' : ('エラー: ' + err.message);
+  } finally {
+    $('btnRunBench').disabled = false;
+    $('btnCancelBench').classList.add('hidden');
+    benchCancelRef = null;
+  }
+});
+
+$('btnCancelBench').addEventListener('click', () => {
+  benchCancelled = true;
+  if (benchCancelRef && benchCancelRef.cancel) benchCancelRef.cancel();
+});
+
+$('btnRunSelfTest').addEventListener('click', () => {
+  const log = $('selfTestLog');
+  log.classList.add('visible');
+  const enc = new TextEncoder();
+  const rnd = new Uint8Array(2048);
+  let seed = 1337;
+  for (let i = 0; i < rnd.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    rnd[i] = seed >>> 24;
+  }
+  const testFiles = [
+    { path: 'edge/empty.bin', data: new Uint8Array(0), mtime: 1000 },
+    { path: 'edge/one_byte.bin', data: Uint8Array.of(0x42), mtime: 1000 },
+    { path: 'edge/all_zero.bin', data: new Uint8Array(4096), mtime: 1000 },
+    { path: 'edge/repeat_ab.txt', data: enc.encode('ab'.repeat(1500)), mtime: 1000 },
+    { path: 'edge/random_incompressible.bin', data: rnd, mtime: 1000 },
+    { path: 'edge/ja_utf8.txt', data: enc.encode('日本語UTF-8と記号!@#🚀の可逆テスト。\n'.repeat(120)), mtime: 1000 },
+    { path: 'edge/code.js', data: enc.encode('function hello(x){ return x*x + 42; }\n'.repeat(160)), mtime: 1000 }
+  ];
+
+  const lines = ['=== QUARK v1.0 全レベル完全可逆セルフテスト ==='];
+  let allPass = true;
+  for (let lv = 0; lv <= 5; lv++) {
+    const t0 = performance.now();
+    const c = LocalQuark.compressArchive(testFiles, { level: lv, solid: lv >= 2, prefilter: lv >= 2 });
+    const t1 = performance.now();
+    const d = LocalQuark.decompressArchive(c.archive);
+    const t2 = performance.now();
+    let ok = d.crcOk && d.files.length === testFiles.length;
+    if (ok) {
+      for (let i = 0; i < testFiles.length; i++) {
+        const a = d.files[i].data, b = testFiles[i].data;
+        if (a.length !== b.length) { ok = false; break; }
+        for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) { ok = false; break; }
+      }
+    }
+    if (!ok) allPass = false;
+    lines.push(`Lv.${lv} (${LocalQuark.LEVEL_NAMES[lv].padEnd(6)}) : ${ok ? 'PASS' : 'FAIL'} | ${fmtBytes(c.stats.origSize)} -> ${fmtBytes(c.archive.length)} (${(c.archive.length / c.stats.origSize * 100).toFixed(1)}%) | enc ${fmtMs(t1 - t0)} / dec ${fmtMs(t2 - t1)} | ${Object.keys(c.stats.algoUsage).join(',')}`);
+  }
+  lines.push(allPass ? '\n結果: 全6レベル 100% BIT-EXACT PASS' : '\n結果: 一部テスト失敗');
+  log.textContent = lines.join('\n');
+});
+
+/* ============================================================================
+ *  EXTENSIBLE DOWNLOADS HUB (Add future files/tools to DOWNLOAD_CATALOG)
+ * ============================================================================ */
+const QUARK_SPEC_MD = `# QUARK (.qrk) v1.0 バイナリフォーマット仕様書
+
+## 1. グローバルヘッダ
+- Magic (4B): \`51 52 4B 01\` ("QRK\\x01")
+- Flags (1B):
+  - bit 0..2: 圧縮レベル (0=None, 1=Low, 2=Medium, 3=High, 4=Xhigh, 5=MAX)
+  - bit 3: ソリッドアーカイブ有効 (1=ON, 0=OFF)
+  - bit 4: CRC32フッター有効 (1=ON)
+- FileCount (VarInt LEB128)
+- MetaMode (1B): 0=Raw, 1=LZSS+rANS圧縮
+- MetaRawLen (VarInt), MetaCompLen (VarInt), MetaPayload
+
+## 2. ファイルテーブル (メタデータ)
+各ファイルごとに以下を格納:
+- PathLen (VarInt) + UTF-8 相対パス
+- OrigSize (VarInt), MTime (VarInt), OrigIndex (VarInt)
+- FilterID (1B): 0=NONE, 1=DELTA1, 2=DELTA2, 3=DELTA4, 4=WTX(動的単語トークン変換), 5=DELTA3
+- FilteredSize (VarInt)
+
+## 3. データチャンク列
+- ChunkCount (VarInt)
+- 各チャンク: RawLen (VarInt), CompLen (VarInt), AlgoID (1B), Payload
+  - 0: STORE (無圧縮)
+  - 1: FAST_LZ_RLE (Lv.1 Low)
+  - 2: LZSS_RANS (Lv.2 Medium)
+  - 3: BWT_MTF_ARI (Lv.3 High 競合A: SA-IS BWT + MTF + RLE0 + 文脈分割算術符号)
+  - 4: OPT_LZ_ARI (Lv.3 High 競合B: 4リピート距離LZ + 適応算術符号)
+  - 5: PPM_5 (Lv.4 Xhigh: Order-5 PPM + Exclusion + Range Coder)
+  - 6: CM_MAX (Lv.5 MAX: 9モデル並列予測 + オンライン学習ロジスティック混合器 + SSE補正 + ビット算術符号)
+
+## 4. フッター
+- CRC32 (4B Little Endian): 展開後元データ全体のCRC32検証値
+`;
+
+const DOWNLOAD_CATALOG = [
+  {
+    id: 'quark-engine-js',
+    title: 'quark-engine.js',
+    badge: 'JSライブラリ',
+    desc: 'QUARK (.qrk) Lv.0〜Lv.5 の圧縮・展開エンジン単体。Node.js や別HTMLプロジェクト、スクリプトへそのまま組み込めます。',
+    filename: 'quark-engine.js',
+    mime: 'application/javascript;charset=utf-8',
+    build: () => {
+      const code = `// QUARK (.qrk) v1.0 Standalone Engine\n${createQuarkEngine.toString()}\nconst QUARK = createQuarkEngine();\nif (typeof module !== 'undefined' && module.exports) module.exports = QUARK;\n`;
+      return new TextEncoder().encode(code);
+    }
+  },
+  {
+    id: 'quark-spec-md',
+    title: 'QUARK_FORMAT_SPEC.md',
+    badge: '仕様書',
+    desc: '.qrk v1.0 のバイナリヘッダ・プリフィルタ・チャンクID・CRC32フッターの詳細仕様書（Markdown）。',
+    filename: 'QUARK_FORMAT_SPEC.md',
+    mime: 'text/markdown;charset=utf-8',
+    build: () => new TextEncoder().encode(QUARK_SPEC_MD)
+  },
+  {
+    id: 'sample-qrk',
+    title: 'demo_project_high.qrk',
+    badge: 'サンプル .qrk',
+    desc: 'HTML / JS / JSON / 日本語テキスト / RGBA画像を含むサンプルフォルダを Lv.3 High で圧縮したテスト用 .qrk ファイル。',
+    filename: 'demo_project_high.qrk',
+    mime: 'application/octet-stream',
+    build: () => LocalQuark.compressArchive(generateSampleFiles(), { level: 3, solid: true, prefilter: true }).archive
+  }
+];
+
+function renderDownloads() {
+  $('dlGrid').innerHTML = DOWNLOAD_CATALOG.map((item, idx) => `
+    <div class="dl-card">
+      <div>
+        <h3>${escapeHtml(item.title)} <span class="badge">${escapeHtml(item.badge)}</span></h3>
+        <p>${escapeHtml(item.desc)}</p>
+      </div>
+      <div>
+        <button class="btn btn-primary btn-sm" data-cat-dl="${idx}">ダウンロード (${escapeHtml(item.filename)})</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+$('dlGrid').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cat-dl]');
+  if (!btn) return;
+  const item = DOWNLOAD_CATALOG[Number(btn.dataset.catDl)];
+  const data = item.build();
+  downloadBlob(data, item.filename, item.mime);
+  flashEl(btn, 'flash-ok', 'ダウンロード開始');
+});
+
+renderDownloads();
+</script>
 </body>
 </html>
