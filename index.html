@@ -527,29 +527,29 @@
         </div>
         <div class="level-card selected" data-level="2">
           <div class="level-head"><span class="level-name">Medium / 中</span><span class="level-num">Lv.2</span></div>
-          <div class="level-desc">最も一般向けでバランス重視。ZIPより小さく、展開も軽快。</div>
-          <div class="level-pipe">Solid + LZSS + rANS</div>
+          <div class="level-desc">最も一般向けでバランス重視。高速ファイル間差分＋4MB長距離一致に対応。</div>
+          <div class="level-pipe">XDelta + LRM4M + LZSS + rANS</div>
         </div>
         <div class="level-card" data-level="3">
           <div class="level-head"><span class="level-name">High / 高</span><span class="level-num">Lv.3</span></div>
-          <div class="level-desc">展開にやや時間はかかるが実用域。BWTと最適LZが自動競合。</div>
-          <div class="level-pipe">WTX/Delta + BWT vs OptLZ</div>
+          <div class="level-desc">展開にやや時間はかかるが実用域。8MB長距離一致＋BWT/最適LZ自動競合。</div>
+          <div class="level-pipe">XDelta + LRM8M + WTX + BWT/OptLZ</div>
         </div>
         <div class="level-card" data-level="4">
           <div class="level-head"><span class="level-name">Xhigh / 超高</span><span class="level-num">Lv.4</span></div>
-          <div class="level-desc">一般向けには重いが、高次文脈予測で大きく圧縮。</div>
-          <div class="level-pipe">WTX + PPM-5 + Range</div>
+          <div class="level-desc">一般向けには重いが、広域差分・16MB長距離一致＋高次文脈予測で大幅圧縮。</div>
+          <div class="level-pipe">XDelta + LRM16M + WTX + PPM-5</div>
         </div>
         <div class="level-card lvl-max" data-level="5">
           <div class="level-head"><span class="level-name">MAX / 最高</span><span class="level-num">Lv.5</span></div>
-          <div class="level-desc">展開時間を一切度外視し、ビット単位のオンライン学習で極限圧縮。</div>
-          <div class="level-pipe">WTX + 9-Model CM + SSE</div>
+          <div class="level-desc">展開時間を一切度外視。徹底ファイル間差分＋32MB長距離一致＋9モデル学習。</div>
+          <div class="level-pipe">XDelta(徹底) + LRM32M + WTX + 9-CM</div>
         </div>
       </div>
 
       <div class="options-row">
-        <label class="opt-check"><input type="checkbox" id="optSolid" checked> スマート・ソリッド結合 (類似度ソート)</label>
-        <label class="opt-check"><input type="checkbox" id="optPrefilter" checked> コンテンツ認識プリフィルタ (WTX / Delta)</label>
+        <label class="opt-check"><input type="checkbox" id="optSolid" checked> スマート・ソリッド結合 (類似度ソート + 長距離一致LRM)</label>
+        <label class="opt-check"><input type="checkbox" id="optPrefilter" checked> コンテンツ認識プリフィルタ (ファイル間差分 / WTX / Delta)</label>
         <label class="opt-check"><input type="checkbox" id="optVerify" checked> 圧縮後に即時展開テスト (CRC32完全検証)</label>
         <div style="display:flex;align-items:center;gap:6px;margin-left:auto;">
           <span style="font-size:12px;color:var(--text-muted);">出力名:</span>
@@ -724,7 +724,8 @@ function createQuarkEngine() {
     2: 'DELTA2',
     3: 'DELTA4',
     4: 'WTX',
-    5: 'DELTA3'
+    5: 'DELTA3',
+    6: 'XDELTA'
   };
 
   // ---------- Byte Buffer Builder ----------
@@ -891,7 +892,7 @@ function createQuarkEngine() {
   }
 
   function smartSortFiles(files) {
-    if (files.length <= 2) return files.map((f, i) => ({ ...f, origIndex: i, info: detectFileType(f.path, f.data) }));
+    if (files.length <= 2) return files.map((f, i) => ({ ...f, origIndex: i, info: detectFileType(f.path, f.data), sketch: computeSketch(f.data) }));
     const enriched = files.map((f, i) => {
       const info = detectFileType(f.path, f.data);
       return { ...f, origIndex: i, info, sketch: computeSketch(f.data) };
@@ -1203,13 +1204,332 @@ function createQuarkEngine() {
     return { filterId: bestId, data: bestData };
   }
 
-  function applyInverseFilter(data, filterId, origSize) {
+  // ---------- Inter-File Delta Compression (XDELTA, FilterID = 6) ----------
+  const XDELTA_CFGS = {
+    2: { maxLookback: 4,  minSim: 0.85, maxTry: 1, blockLen: 24, baseStep: 16, maxChain: 4,  acceptRatio: 0.85 },
+    3: { maxLookback: 6,  minSim: 0.72, maxTry: 1, blockLen: 16, baseStep: 8,  maxChain: 8,  acceptRatio: 0.90 },
+    4: { maxLookback: 10, minSim: 0.60, maxTry: 2, blockLen: 16, baseStep: 4,  maxChain: 12, acceptRatio: 0.92 },
+    5: { maxLookback: 16, minSim: 0.45, maxTry: 2, blockLen: 12, baseStep: 2,  maxChain: 16, acceptRatio: 0.94 }
+  };
+
+  function sketchSim(a, b) {
+    if (!a || !b) return 0;
+    let dot = 0;
+    for (let k = 0; k < 64; k++) dot += a[k] * b[k];
+    return dot;
+  }
+
+  function rollingPow32(base, exp) {
+    let p = 1;
+    for (let i = 0; i < exp; i++) p = Math.imul(p, base) >>> 0;
+    return p;
+  }
+
+  function calcRollingHash(arr, pos, len, base) {
+    let h = 0;
+    for (let k = 0; k < len; k++) h = (Math.imul(h, base) + arr[pos + k]) >>> 0;
+    return h;
+  }
+
+  function xdeltaEncode(base, target, baseIdx, cfg) {
+    const bn = base.length, tn = target.length;
+    const W = cfg.blockLen;
+    if (bn < W || tn < W) return null;
+
+    let step = cfg.baseStep;
+    while (Math.floor((bn - W) / step) + 1 > 262144) step <<= 1;
+
+    const BASE = 257;
+    const POW = rollingPow32(BASE, W - 1);
+    const HASH_BITS = 17;
+    const HASH_SIZE = 1 << HASH_BITS;
+    const head = new Int32Array(HASH_SIZE).fill(-1);
+    const numSlots = Math.floor((bn - W) / step) + 1;
+    const next = new Int32Array(numSlots).fill(-1);
+
+    for (let s = 0; s < numSlots; s++) {
+      const p = s * step;
+      const h = calcRollingHash(base, p, W, BASE);
+      const bkt = (Math.imul(h, 2654435761) >>> (32 - HASH_BITS));
+      next[s] = head[bkt];
+      head[bkt] = s;
+    }
+
+    const cmdW = new ByteWriter(512);
+    const litW = new ByteWriter(Math.min(tn, 65536));
+    let cmdCount = 0;
+    let pos = 0, anchor = 0, lastBaseEnd = 0;
+    const limit = tn - W;
+    let h = calcRollingHash(target, 0, W, BASE);
+    const maxChain = cfg.maxChain;
+
+    while (pos <= limit) {
+      const bkt = (Math.imul(h, 2654435761) >>> (32 - HASH_BITS));
+      let s = head[bkt];
+      let bestBp = -1, bestLen = W - 1, bestBack = 0;
+      let steps = 0;
+      const t0 = target[pos], tEnd = target[pos + W - 1];
+
+      while (s >= 0 && steps < maxChain) {
+        const bp = s * step;
+        if (base[bp] === t0 && base[bp + W - 1] === tEnd) {
+          let fl = 1;
+          const maxF = Math.min(bn - bp, tn - pos);
+          while (fl < maxF && base[bp + fl] === target[pos + fl]) fl++;
+          if (fl >= W) {
+            let bl = 0;
+            const maxB = Math.min(bp, pos - anchor);
+            while (bl < maxB && base[bp - 1 - bl] === target[pos - 1 - bl]) bl++;
+            const tot = fl + bl;
+            if (tot > bestLen) {
+              bestLen = tot;
+              bestBp = bp - bl;
+              bestBack = bl;
+              if (tot >= 8192) break;
+            }
+          }
+        }
+        s = next[s];
+        steps++;
+      }
+
+      if (bestBp >= 0) {
+        const mPos = pos - bestBack;
+        const litLen = mPos - anchor;
+        if (litLen > 0) litW.pushBytes(target.subarray(anchor, mPos));
+        const delta = bestBp - lastBaseEnd;
+        const zz = delta >= 0 ? (delta * 2) : ((-delta) * 2 - 1);
+        cmdW.pushVarInt(litLen);
+        cmdW.pushVarInt(bestLen);
+        cmdW.pushVarInt(zz);
+        cmdCount++;
+        lastBaseEnd = bestBp + bestLen;
+        pos = mPos + bestLen;
+        anchor = pos;
+        if (litW.len + cmdW.len >= Math.floor(tn * cfg.acceptRatio)) return null;
+        if (pos <= limit) h = calcRollingHash(target, pos, W, BASE);
+      } else {
+        if (pos < limit) {
+          h = (Math.imul((h - Math.imul(target[pos], POW)) >>> 0, BASE) + target[pos + W]) >>> 0;
+        }
+        pos++;
+      }
+    }
+
+    if (anchor < tn) {
+      const rem = tn - anchor;
+      litW.pushBytes(target.subarray(anchor, tn));
+      cmdW.pushVarInt(rem);
+      cmdW.pushVarInt(0);
+      cmdCount++;
+    }
+
+    const cmdBytes = cmdW.toUint8Array();
+    const litBytes = litW.toUint8Array();
+    if (cmdBytes.length + litBytes.length + 12 >= Math.floor(tn * cfg.acceptRatio)) return null;
+
+    const out = new ByteWriter(cmdBytes.length + litBytes.length + 16);
+    out.pushVarInt(baseIdx);
+    out.pushVarInt(cmdCount);
+    out.pushVarInt(cmdBytes.length);
+    out.pushBytes(cmdBytes);
+    out.pushBytes(litBytes);
+    return out.len < Math.floor(tn * cfg.acceptRatio) ? out.toUint8Array() : null;
+  }
+
+  function xdeltaDecode(src, expectedLen, decodedFiles) {
+    const r = new ByteReader(src);
+    const baseIdx = r.readVarInt();
+    if (!decodedFiles || baseIdx >= decodedFiles.length) {
+      throw new Error('XDELTA invalid baseIdx: ' + baseIdx);
+    }
+    const base = decodedFiles[baseIdx].data;
+    const cmdCount = r.readVarInt();
+    const cmdLen = r.readVarInt();
+    const cmdR = new ByteReader(r.readBytes(cmdLen));
+    const litBuf = src;
+    let litPos = r.pos;
+
+    const out = new Uint8Array(expectedLen);
+    let op = 0, lastBaseEnd = 0;
+    for (let i = 0; i < cmdCount; i++) {
+      const litLen = cmdR.readVarInt();
+      if (litLen > 0) {
+        out.set(litBuf.subarray(litPos, litPos + litLen), op);
+        litPos += litLen;
+        op += litLen;
+      }
+      const copyLen = cmdR.readVarInt();
+      if (copyLen > 0) {
+        const zz = cmdR.readVarInt();
+        const delta = (zz % 2 === 0) ? (zz / 2) : -((zz + 1) / 2);
+        const bp = lastBaseEnd + delta;
+        if (bp < 0 || bp + copyLen > base.length) {
+          throw new Error('XDELTA copy out of bounds');
+        }
+        out.set(base.subarray(bp, bp + copyLen), op);
+        op += copyLen;
+        lastBaseEnd = bp + copyLen;
+      }
+    }
+    if (op !== expectedLen) throw new Error('XDELTA decode length mismatch: ' + op + ' vs ' + expectedLen);
+    return out;
+  }
+
+  // ---------- Long-Range Matcher (LRM: Multi-MB Solid Stream Deduplication) ----------
+  const LRM_CFGS = {
+    2: { winSize: 4 * 1024 * 1024,  hashBits: 17, minMatch: 48, minDist: 8192, ways: 1 },
+    3: { winSize: 8 * 1024 * 1024,  hashBits: 18, minMatch: 32, minDist: 4096, ways: 1 },
+    4: { winSize: 16 * 1024 * 1024, hashBits: 19, minMatch: 24, minDist: 2048, ways: 2 },
+    5: { winSize: 32 * 1024 * 1024, hashBits: 19, minMatch: 20, minDist: 1024, ways: 2 }
+  };
+
+  function lrmEncode(src, level) {
+    const cfg = LRM_CFGS[level];
+    const n = src.length;
+    if (!cfg || n < 32768) return null;
+
+    const W = cfg.minMatch;
+    const minDist = cfg.minDist;
+    const winSize = cfg.winSize;
+    const hashBits = cfg.hashBits;
+    const ways = cfg.ways;
+    const BASE = 257;
+    const POW = rollingPow32(BASE, W - 1);
+    const table = new Int32Array((1 << hashBits) * ways).fill(-1);
+
+    const insertAt = (p, hv) => {
+      const bkt = (Math.imul(hv, 2654435761) >>> (32 - hashBits)) * ways;
+      if (ways === 2) table[bkt + 1] = table[bkt];
+      table[bkt] = p;
+    };
+
+    const cmdW = new ByteWriter(1024);
+    const litW = new ByteWriter(n >>> 1);
+    let cmdCount = 0;
+    let pos = 0, anchor = 0;
+    const limit = n - W;
+    let h = calcRollingHash(src, 0, W, BASE);
+
+    while (pos <= limit) {
+      const bkt = (Math.imul(h, 2654435761) >>> (32 - hashBits)) * ways;
+      let bestRef = -1, bestLen = W - 1, bestBack = 0;
+      const s0 = src[pos], sEnd = src[pos + W - 1];
+
+      for (let w = 0; w < ways; w++) {
+        const ref = table[bkt + w];
+        if (ref < 0) continue;
+        const dist = pos - ref;
+        if (dist < minDist || dist > winSize) continue;
+        if (src[ref] === s0 && src[ref + W - 1] === sEnd) {
+          let fl = 1;
+          const maxF = n - pos;
+          while (fl < maxF && src[ref + fl] === src[pos + fl]) fl++;
+          if (fl >= W) {
+            let bl = 0;
+            const maxB = Math.min(ref, pos - anchor);
+            while (bl < maxB && src[ref - 1 - bl] === src[pos - 1 - bl]) bl++;
+            const tot = fl + bl;
+            if (tot > bestLen) {
+              bestLen = tot;
+              bestRef = ref - bl;
+              bestBack = bl;
+              if (tot >= 8192) break;
+            }
+          }
+        }
+      }
+
+      if (bestRef >= 0) {
+        const mPos = pos - bestBack;
+        const litLen = mPos - anchor;
+        const dist = mPos - bestRef;
+        if (litLen > 0) litW.pushBytes(src.subarray(anchor, mPos));
+        cmdW.pushVarInt(litLen);
+        cmdW.pushVarInt(bestLen);
+        cmdW.pushVarInt(dist);
+        cmdCount++;
+        // Sample-index inside very long matches so distant future blocks stay reachable
+        if (bestLen >= 4096) {
+          const endSample = mPos + bestLen - W;
+          for (let sp = mPos + 1024; sp <= endSample; sp += 1024) {
+            insertAt(sp, calcRollingHash(src, sp, W, BASE));
+          }
+        } else {
+          insertAt(pos, h);
+        }
+        pos = mPos + bestLen;
+        anchor = pos;
+        if (pos <= limit) h = calcRollingHash(src, pos, W, BASE);
+      } else {
+        insertAt(pos, h);
+        if (pos < limit) {
+          h = (Math.imul((h - Math.imul(src[pos], POW)) >>> 0, BASE) + src[pos + W]) >>> 0;
+        }
+        pos++;
+      }
+    }
+
+    if (cmdCount === 0) return null;
+    if (anchor < n) {
+      litW.pushBytes(src.subarray(anchor, n));
+      cmdW.pushVarInt(n - anchor);
+      cmdW.pushVarInt(0);
+      cmdCount++;
+    }
+
+    const cmdBytes = cmdW.toUint8Array();
+    const litBytes = litW.toUint8Array();
+    const out = new ByteWriter(cmdBytes.length + litBytes.length + 16);
+    out.pushVarInt(cmdCount);
+    out.pushVarInt(cmdBytes.length);
+    out.pushBytes(cmdBytes);
+    out.pushBytes(litBytes);
+    return (out.len < n - 64 && out.len < Math.floor(n * 0.97)) ? out.toUint8Array() : null;
+  }
+
+  function lrmDecode(src, expectedLen) {
+    const r = new ByteReader(src);
+    const cmdCount = r.readVarInt();
+    const cmdLen = r.readVarInt();
+    const cmdR = new ByteReader(r.readBytes(cmdLen));
+    const litBuf = src;
+    let litPos = r.pos;
+
+    const out = new Uint8Array(expectedLen);
+    let op = 0;
+    for (let i = 0; i < cmdCount; i++) {
+      const litLen = cmdR.readVarInt();
+      if (litLen > 0) {
+        out.set(litBuf.subarray(litPos, litPos + litLen), op);
+        litPos += litLen;
+        op += litLen;
+      }
+      const matchLen = cmdR.readVarInt();
+      if (matchLen > 0) {
+        const dist = cmdR.readVarInt();
+        if (dist <= 0 || dist > op) throw new Error('LRM invalid distance: ' + dist);
+        if (dist >= matchLen) {
+          out.set(out.subarray(op - dist, op - dist + matchLen), op);
+          op += matchLen;
+        } else {
+          let ref = op - dist;
+          for (let k = 0; k < matchLen; k++) out[op++] = out[ref++];
+        }
+      }
+    }
+    if (op !== expectedLen) throw new Error('LRM decode length mismatch: ' + op + ' vs ' + expectedLen);
+    return out;
+  }
+
+  function applyInverseFilter(data, filterId, origSize, decodedFiles) {
     if (filterId === 0) return data.slice();
     if (filterId === 1) return deltaDecode(data, 1);
     if (filterId === 2) return deltaDecode(data, 2);
     if (filterId === 3) return deltaDecode(data, 4);
     if (filterId === 5) return deltaDecode(data, 3);
     if (filterId === 4) return wtxDecode(data, origSize);
+    if (filterId === 6) return xdeltaDecode(data, origSize, decodedFiles);
     throw new Error('Unknown filterId: ' + filterId);
   }
 
@@ -3006,6 +3326,7 @@ function createQuarkEngine() {
     let totalOrigLen = 0;
     const filterUsage = {};
 
+    const xCfg = (useSolid && usePrefilter && level >= 2) ? XDELTA_CFGS[level] : null;
     for (let i = 0; i < ordered.length; i++) {
       const f = ordered[i];
       totalOrigLen += f.data.length;
@@ -3013,6 +3334,33 @@ function createQuarkEngine() {
       let pf = { filterId: 0, data: f.data };
       if (usePrefilter) {
         pf = choosePrefilter(f.data, f.info, level);
+      }
+      // Inter-File Delta Compression (XDELTA) against similar earlier files in sorted order
+      if (xCfg && i > 0 && f.data.length >= 256 && f.info && f.info.kind !== 'compressed') {
+        const startJ = Math.max(0, i - xCfg.maxLookback);
+        const cands = [];
+        for (let j = i - 1; j >= startJ; j--) {
+          const prevF = ordered[j];
+          if (prevF.data.length < 256 || (prevF.info && prevF.info.kind === 'compressed')) continue;
+          const sim = sketchSim(prevF.sketch, f.sketch);
+          if (sim >= xCfg.minSim) cands.push({ j, sim });
+        }
+        if (cands.length > 0) {
+          cands.sort((a, b) => b.sim - a.sim);
+          let bestXd = null;
+          const tryN = Math.min(xCfg.maxTry, cands.length);
+          for (let k = 0; k < tryN; k++) {
+            const xd = xdeltaEncode(ordered[cands[k].j].data, f.data, cands[k].j, xCfg);
+            if (xd && (!bestXd || xd.length < bestXd.length)) bestXd = xd;
+          }
+          if (bestXd) {
+            const pfScore = computeEntropy(pf.data) * pf.data.length;
+            const xdScore = computeEntropy(bestXd) * bestXd.length;
+            if (xdScore < pfScore * 0.96 || bestXd.length < pf.data.length * 0.85) {
+              pf = { filterId: 6, data: bestXd };
+            }
+          }
+        }
       }
       filterUsage[FILTER_NAMES[pf.filterId]] = (filterUsage[FILTER_NAMES[pf.filterId]] || 0) + 1;
       processed.push({
@@ -3049,10 +3397,14 @@ function createQuarkEngine() {
       }
     }
 
-    // Concatenate filtered stream into solid buffer (or per-file chunks if non-solid)
+    // Concatenate filtered stream into solid buffer (+ optional LRM pre-pass)
     const chunkSizes = [4 * 1024 * 1024, 1024 * 1024, 512 * 1024, 256 * 1024, 512 * 1024, 512 * 1024];
     const maxChunk = chunkSizes[level];
     const chunksRaw = [];
+    let hasLrm = false;
+    let lrmSavedBytes = 0;
+    let streamTotalLen = totalFilteredLen;
+
     if (useSolid) {
       const solidBuf = new Uint8Array(totalFilteredLen);
       let off = 0;
@@ -3060,11 +3412,22 @@ function createQuarkEngine() {
         solidBuf.set(f.filteredData, off);
         off += f.filteredSize;
       }
-      if (totalFilteredLen === 0) {
+      let streamToChunk = solidBuf;
+      if (level >= 2 && totalFilteredLen >= 32768) {
+        if (onProgress) onProgress({ phase: '長距離マッチング (LRM) 解析中...', progress: 0.04 });
+        const lrmData = lrmEncode(solidBuf, level);
+        if (lrmData) {
+          hasLrm = true;
+          lrmSavedBytes = totalFilteredLen - lrmData.length;
+          streamToChunk = lrmData;
+          streamTotalLen = lrmData.length;
+        }
+      }
+      if (streamTotalLen === 0) {
         chunksRaw.push(new Uint8Array(0));
       } else {
-        for (let pos = 0; pos < totalFilteredLen; pos += maxChunk) {
-          chunksRaw.push(solidBuf.subarray(pos, Math.min(totalFilteredLen, pos + maxChunk)));
+        for (let pos = 0; pos < streamTotalLen; pos += maxChunk) {
+          chunksRaw.push(streamToChunk.subarray(pos, Math.min(streamTotalLen, pos + maxChunk)));
         }
       }
     } else {
@@ -3080,20 +3443,21 @@ function createQuarkEngine() {
     }
 
     // Encode header
-    const out = new ByteWriter(Math.max(1024, totalFilteredLen >>> 1));
+    const out = new ByteWriter(Math.max(1024, streamTotalLen >>> 1));
     out.pushBytes(MAGIC);
-    const flags = (level & 7) | (useSolid ? 8 : 0) | 16;
+    const flags = (level & 7) | (useSolid ? 8 : 0) | 16 | (hasLrm ? 32 : 0);
     out.push(flags);
     out.pushVarInt(processed.length);
     out.push(metaMode);
     out.pushVarInt(metaRaw.length);
     out.pushVarInt(metaPayload.length);
     out.pushBytes(metaPayload);
+    if (hasLrm) out.pushVarInt(streamTotalLen);
     out.pushVarInt(chunksRaw.length);
 
     const algoUsage = {};
     let doneBytes = 0;
-    const denomBytes = Math.max(1, totalFilteredLen);
+    const denomBytes = Math.max(1, streamTotalLen);
 
     for (let ci = 0; ci < chunksRaw.length; ci++) {
       const chunk = chunksRaw[ci];
@@ -3137,6 +3501,9 @@ function createQuarkEngine() {
         crc32: crc,
         algoUsage,
         filterUsage,
+        hasLrm,
+        lrmSavedBytes,
+        totalFilteredLen,
         chunkCount: chunksRaw.length
       }
     };
@@ -3153,6 +3520,7 @@ function createQuarkEngine() {
     const level = flags & 7;
     const solid = !!(flags & 8);
     const hasCrc = !!(flags & 16);
+    const hasLrm = !!(flags & 32);
     const fileCount = r.readVarInt();
     const metaMode = r.readU8();
     const metaRawLen = r.readVarInt();
@@ -3176,15 +3544,18 @@ function createQuarkEngine() {
       totalFiltered += filteredSize;
       files.push({ path, origSize, mtime, origIndex, filterId, filterName: FILTER_NAMES[filterId] || '?', filteredSize });
     }
+    const streamRawLen = hasLrm ? r.readVarInt() : totalFiltered;
     const chunkCount = r.readVarInt();
     return {
       level,
       levelName: LEVEL_NAMES[level] || ('Lv.' + level),
       solid,
       hasCrc,
+      hasLrm,
       fileCount,
       totalOrig,
       totalFiltered,
+      streamRawLen,
       archiveSize: archiveU8.length,
       chunkCount,
       dataOffset: r.pos,
@@ -3197,9 +3568,9 @@ function createQuarkEngine() {
     const info = inspectArchive(archiveU8);
     const r = new ByteReader(archiveU8, info.dataOffset);
 
-    const streamBuf = new Uint8Array(info.totalFiltered);
+    const rawStreamBuf = new Uint8Array(info.streamRawLen);
     let streamPos = 0;
-    const denom = Math.max(1, info.totalFiltered);
+    const denom = Math.max(1, info.streamRawLen);
     const algoUsage = {};
 
     for (let ci = 0; ci < info.chunkCount; ci++) {
@@ -3209,8 +3580,8 @@ function createQuarkEngine() {
       const payload = r.readBytes(compLen);
       algoUsage[ALGO_NAMES[algoId]] = (algoUsage[ALGO_NAMES[algoId]] || 0) + 1;
 
-      const baseProg = 0.03 + 0.90 * (streamPos / denom);
-      const spanProg = 0.90 * (rawLen / denom);
+      const baseProg = 0.03 + 0.89 * (streamPos / denom);
+      const spanProg = 0.89 * (rawLen / denom);
       if (onProgress) {
         onProgress({
           phase: `${ALGO_NAMES[algoId]} 展開中 (チャンク ${ci + 1}/${info.chunkCount})`,
@@ -3225,21 +3596,26 @@ function createQuarkEngine() {
           });
         }
       });
-      streamBuf.set(chunkOut, streamPos);
+      rawStreamBuf.set(chunkOut, streamPos);
       streamPos += rawLen;
     }
 
     const storedCrc = info.hasCrc ? r.readU32LE() : 0;
-    if (onProgress) onProgress({ phase: '逆プリフィルタ & CRC32検証中...', progress: 0.95 });
+    let streamBuf = rawStreamBuf;
+    if (info.hasLrm) {
+      if (onProgress) onProgress({ phase: '長距離マッチング (LRM) 復元中...', progress: 0.94 });
+      streamBuf = lrmDecode(rawStreamBuf, info.totalFiltered);
+    }
+    if (onProgress) onProgress({ phase: '逆プリフィルタ & CRC32検証中...', progress: 0.96 });
 
-    // Reconstruct individual files & verify CRC32
+    // Reconstruct individual files & verify CRC32 (in sorted order so XDELTA baseIdx is always decoded first)
     let fPos = 0;
     let calcCrc = 0;
     const extracted = [];
     for (const meta of info.files) {
       const fSlice = streamBuf.subarray(fPos, fPos + meta.filteredSize);
       fPos += meta.filteredSize;
-      const origData = applyInverseFilter(fSlice, meta.filterId, meta.origSize);
+      const origData = applyInverseFilter(fSlice, meta.filterId, meta.origSize, extracted);
       calcCrc = crc32Update(calcCrc, origData);
       extracted.push({
         path: meta.path,
@@ -4142,6 +4518,10 @@ $('btnCompress').addEventListener('click', async () => {
     const chips = [];
     chips.push(`Lv.${res.stats.level} ${res.stats.levelName}`);
     if (res.stats.solid) chips.push('SMART-SOLID');
+    if (res.stats.hasLrm && res.stats.totalFilteredLen > 0) {
+      const lrmPct = (res.stats.lrmSavedBytes / res.stats.totalFilteredLen * 100).toFixed(1);
+      chips.push(`LRM:-${lrmPct}%`);
+    }
     for (const [k, v] of Object.entries(res.stats.algoUsage)) chips.push(`ALGO:${k}×${v}`);
     for (const [k, v] of Object.entries(res.stats.filterUsage)) if (k !== 'NONE') chips.push(`PRE:${k}×${v}`);
     $('resAlgoChips').innerHTML = chips.map(c => `<span class="chip">${escapeHtml(c)}</span>`).join('');
@@ -4193,7 +4573,7 @@ function loadQrkForExtract(name, u8) {
     extractedFiles = null;
     $('extInfoCard').classList.remove('hidden');
     $('extFileName').textContent = name;
-    $('extLevelBadge').textContent = `Lv.${info.level} ${info.levelName}` + (info.solid ? ' / SOLID' : '');
+    $('extLevelBadge').textContent = `Lv.${info.level} ${info.levelName}` + (info.solid ? ' / SOLID' : '') + (info.hasLrm ? ' / LRM' : '');
     $('extCount').textContent = `${info.fileCount} files`;
     $('extArchiveSize').textContent = fmtBytes(info.archiveSize);
     $('extOrigTotal').textContent = fmtBytes(info.totalOrig);
@@ -4504,6 +4884,10 @@ $('btnRunSelfTest').addEventListener('click', () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     rnd[i] = seed >>> 24;
   }
+  const baseDoc = Array.from({ length: 180 }, (_, i) => `<div id="n${i}" class="row">alpha=${i * 7} beta=${i * 13} payload=QUARK_TEST</div>\n`).join('');
+  const v2Doc = baseDoc.replace('alpha=700', 'alpha=999999').replace('payload=QUARK_TEST', 'payload=QUARK_V2_EDITED') + '<!-- footer v2 -->\n';
+  const distantBlock = '/* SHARED_DISTANT_SECTION_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ */\n'.repeat(30);
+  const longRangeDoc = distantBlock + Array.from({ length: 220 }, (_, i) => `const item_${i} = ${((i * 2654435761) >>> 0).toString(36)};\n`).join('') + distantBlock;
   const testFiles = [
     { path: 'edge/empty.bin', data: new Uint8Array(0), mtime: 1000 },
     { path: 'edge/one_byte.bin', data: Uint8Array.of(0x42), mtime: 1000 },
@@ -4511,7 +4895,10 @@ $('btnRunSelfTest').addEventListener('click', () => {
     { path: 'edge/repeat_ab.txt', data: enc.encode('ab'.repeat(1500)), mtime: 1000 },
     { path: 'edge/random_incompressible.bin', data: rnd, mtime: 1000 },
     { path: 'edge/ja_utf8.txt', data: enc.encode('日本語UTF-8と記号!@#🚀の可逆テスト。\n'.repeat(120)), mtime: 1000 },
-    { path: 'edge/code.js', data: enc.encode('function hello(x){ return x*x + 42; }\n'.repeat(160)), mtime: 1000 }
+    { path: 'edge/code.js', data: enc.encode('function hello(x){ return x*x + 42; }\n'.repeat(160)), mtime: 1000 },
+    { path: 'edge/app_v1.html', data: enc.encode(baseDoc), mtime: 1000 },
+    { path: 'edge/app_v2.html', data: enc.encode(v2Doc), mtime: 1000 },
+    { path: 'edge/long_range.js', data: enc.encode(longRangeDoc), mtime: 1000 }
   ];
 
   const lines = ['=== QUARK v1.0 全レベル完全可逆セルフテスト ==='];
@@ -4548,6 +4935,7 @@ const QUARK_SPEC_MD = `# QUARK (.qrk) v1.0 バイナリフォーマット仕様�
   - bit 0..2: 圧縮レベル (0=None, 1=Low, 2=Medium, 3=High, 4=Xhigh, 5=MAX)
   - bit 3: ソリッドアーカイブ有効 (1=ON, 0=OFF)
   - bit 4: CRC32フッター有効 (1=ON)
+  - bit 5: 長距離マッチング LRM 有効 (1=ON, 0=OFF)
 - FileCount (VarInt LEB128)
 - MetaMode (1B): 0=Raw, 1=LZSS+rANS圧縮
 - MetaRawLen (VarInt), MetaCompLen (VarInt), MetaPayload
@@ -4556,10 +4944,11 @@ const QUARK_SPEC_MD = `# QUARK (.qrk) v1.0 バイナリフォーマット仕様�
 各ファイルごとに以下を格納:
 - PathLen (VarInt) + UTF-8 相対パス
 - OrigSize (VarInt), MTime (VarInt), OrigIndex (VarInt)
-- FilterID (1B): 0=NONE, 1=DELTA1, 2=DELTA2, 3=DELTA4, 4=WTX(動的単語トークン変換), 5=DELTA3
+- FilterID (1B): 0=NONE, 1=DELTA1, 2=DELTA2, 3=DELTA4, 4=WTX(動的単語トークン変換), 5=DELTA3, 6=XDELTA(ファイル間差分)
 - FilteredSize (VarInt)
 
 ## 3. データチャンク列
+- (Flags bit 5=1 の場合のみ) StreamRawLen (VarInt): LRM符号化後ストリーム長
 - ChunkCount (VarInt)
 - 各チャンク: RawLen (VarInt), CompLen (VarInt), AlgoID (1B), Payload
   - 0: STORE (無圧縮)
