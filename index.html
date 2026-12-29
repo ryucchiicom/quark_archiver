@@ -208,6 +208,96 @@
   .tag-bin { background: rgba(192, 132, 252, 0.15); color: var(--purple); }
   .tag-comp { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
 
+  .exp-newdir-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 10px;
+  }
+  .exp-wrap {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev);
+    overflow: hidden;
+  }
+  .exp-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 7px 10px;
+    background: rgba(11, 14, 20, 0.65);
+    border-bottom: 1px solid var(--border);
+  }
+  .exp-up-btn {
+    min-width: 34px; justify-content: center;
+    font-family: var(--mono); font-weight: 800; font-size: 14px;
+    padding: 4px 9px;
+  }
+  .exp-breadcrumb {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 3px;
+    font-family: var(--mono); font-size: 12px; flex: 1; min-width: 120px;
+  }
+  .exp-crumb {
+    padding: 2px 7px; border-radius: 5px;
+    cursor: pointer; color: var(--text);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid transparent;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .exp-crumb:hover { background: var(--bg-hover); border-color: var(--border-bright); }
+  .exp-crumb-sep { color: var(--text-muted); user-select: none; }
+  .exp-hint {
+    font-size: 11px; color: var(--text-muted); white-space: nowrap;
+  }
+  .exp-list {
+    max-height: 280px;
+    min-height: 76px;
+    overflow-y: auto;
+  }
+  .exp-empty {
+    padding: 22px 14px; text-align: center;
+    font-size: 12px; color: var(--text-muted);
+  }
+  .file-item.exp-draggable {
+    user-select: none; -webkit-user-select: none;
+    cursor: grab;
+    transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+  }
+  .file-item.exp-folder {
+    cursor: pointer;
+    background: rgba(56, 189, 248, 0.035);
+  }
+  .file-item.exp-folder:hover,
+  .file-item.exp-parent-row:hover {
+    background: var(--bg-hover);
+  }
+  .file-item.exp-parent-row {
+    cursor: pointer;
+    color: var(--accent);
+    background: rgba(56, 189, 248, 0.06);
+    user-select: none; -webkit-user-select: none;
+  }
+  .file-item.is-dragging { opacity: 0.32; }
+  [data-drop-dir].drop-hover {
+    background: rgba(56, 189, 248, 0.24) !important;
+    border-color: var(--accent) !important;
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  [data-drop-dir].drop-bad {
+    background: var(--err-dim) !important;
+    border-color: var(--err) !important;
+    box-shadow: inset 0 0 0 1.5px var(--err);
+  }
+  .exp-icon { margin-right: 6px; font-style: normal; }
+  .drag-ghost {
+    position: fixed; z-index: 9999; pointer-events: none;
+    padding: 6px 12px; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1.5px solid var(--accent);
+    color: var(--text);
+    font-family: var(--mono); font-size: 12px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    transform: translate(-50%, -135%);
+    white-space: nowrap;
+  }
+
   .level-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
@@ -403,13 +493,23 @@
       </div>
       <div class="btn-row">
         <button class="btn" id="btnAddFiles">+ ファイルを追加</button>
-        <button class="btn" id="btnAddFolder">+ フォルダを追加</button>
-        <button class="btn" id="btnLoadSample">テスト用サンプルを追加</button>
+        <button class="btn" id="btnNewFolder">+ 新規フォルダ</button>
         <button class="btn btn-danger" id="btnClearFiles">クリア</button>
         <input type="file" id="inputFiles" multiple class="hidden">
-        <input type="file" id="inputFolder" webkitdirectory directory multiple class="hidden">
       </div>
-      <div class="file-list hidden" id="compFileList"></div>
+      <div class="exp-newdir-row hidden" id="expNewDirRow">
+        <input type="text" id="expNewDirInput" class="input-text" placeholder="フォルダ名 (例: assets)" style="flex:1;min-width:120px;">
+        <button class="btn btn-primary btn-sm" id="btnCreateFolderOk">作成</button>
+        <button class="btn btn-sm" id="btnCreateFolderCancel">×</button>
+      </div>
+      <div class="exp-wrap" id="compExplorer">
+        <div class="exp-bar">
+          <button class="btn btn-sm exp-up-btn" id="expParentBtn" title="親フォルダへ移動 / ドロップで親フォルダへ移動" disabled>↑</button>
+          <div class="exp-breadcrumb" id="expBreadcrumb"></div>
+          <span class="exp-hint">長押し / ドラッグでフォルダ移動</span>
+        </div>
+        <div class="exp-list" id="compFileList"></div>
+      </div>
     </div>
 
     <div class="card">
@@ -791,7 +891,7 @@ function createQuarkEngine() {
   }
 
   function smartSortFiles(files) {
-    if (files.length <= 2) return files.map((f, i) => ({ ...f, origIndex: i }));
+    if (files.length <= 2) return files.map((f, i) => ({ ...f, origIndex: i, info: detectFileType(f.path, f.data) }));
     const enriched = files.map((f, i) => {
       const info = detectFileType(f.path, f.data);
       return { ...f, origIndex: i, info, sketch: computeSketch(f.data) };
@@ -1070,6 +1170,7 @@ function createQuarkEngine() {
   }
 
   function choosePrefilter(data, info, level) {
+    info = info || detectFileType('', data);
     if (data.length < 128 || info.kind === 'compressed') return { filterId: 0, data };
     const baseH = info.entropy;
     let bestId = 0, bestData = data, bestScore = baseH * data.length;
@@ -3291,6 +3392,7 @@ function runInWorker(taskType, payload, onProgress) {
                     if (a[k] !== b[k]) throw new Error('検証失敗: バイト不一致 ' + dec.files[i].path + ' @' + k);
                   }
                 }
+                report({ phase: '完全可逆チェック完了', progress: 1 });
               }
               self.postMessage({ type: 'done', data: { ...res, elapsedMs: t1 - t0, verifyMs } }, [res.archive.buffer]);
             } else if (taskType === 'decompress') {
@@ -3345,9 +3447,11 @@ function runInWorker(taskType, payload, onProgress) {
             const t1 = performance.now();
             let verifyMs = null;
             if (payload.verify) {
+              if (onProgress) onProgress({ phase: '完全可逆チェック (展開・CRC32照合中)...', progress: 0.98 });
               const v0 = performance.now();
               LocalQuark.decompressArchive(res.archive);
               verifyMs = performance.now() - v0;
+              if (onProgress) onProgress({ phase: '完全可逆チェック完了', progress: 1 });
             }
             resolve({ ...res, elapsedMs: t1 - t0, verifyMs });
           } else if (taskType === 'decompress') {
@@ -3468,59 +3572,403 @@ function generateSampleFiles() {
   ];
 }
 
-// ---------- Compress State ----------
+// ---------- Compress State & Explorer ----------
 let compFiles = [];
+let compFolders = new Set();
+let currentDir = '';
 let selectedLevel = 2;
 let lastCompressed = null;
 let compCancelRef = null;
-
-function renderCompFiles() {
-  const list = $('compFileList');
-  let total = 0;
-  for (const f of compFiles) total += f.data.length;
-  $('compSummary').textContent = `${compFiles.length} files / ${fmtBytes(total)}`;
-  $('btnCompress').disabled = compFiles.length === 0;
-  if (compFiles.length === 0) {
-    list.classList.add('hidden');
-    list.innerHTML = '';
-    return;
-  }
-  list.classList.remove('hidden');
-  list.innerHTML = compFiles.map((f, idx) => {
-    const info = LocalQuark.detectFileType(f.path, f.data);
-    const tagCls = info.kind === 'code' ? 'tag-code' : info.kind === 'text' ? 'tag-text' : info.kind === 'compressed' ? 'tag-comp' : 'tag-bin';
-    return `<div class="file-item">
-      <span class="file-path">${escapeHtml(f.path)}</span>
-      <span class="file-meta">
-        <span class="tag ${tagCls}">${info.kind.toUpperCase()}</span>
-        <span>${fmtBytes(f.data.length)}</span>
-        <button class="btn btn-sm" data-rm="${idx}" style="padding:2px 7px;">×</button>
-      </span>
-    </div>`;
-  }).join('');
-}
+let suppressExpClickUntil = 0;
 
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-$('compFileList').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-rm]');
-  if (!btn) return;
-  compFiles.splice(Number(btn.dataset.rm), 1);
+function normPath(p) {
+  return String(p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+}
+
+function getParentDir(dir) {
+  const d = normPath(dir);
+  if (!d) return '';
+  const idx = d.lastIndexOf('/');
+  return idx < 0 ? '' : d.slice(0, idx);
+}
+
+function registerAncestorFolders(filePath) {
+  const parts = normPath(filePath).split('/');
+  let acc = '';
+  for (let i = 0; i < parts.length - 1; i++) {
+    acc = acc ? (acc + '/' + parts[i]) : parts[i];
+    if (acc) compFolders.add(acc);
+  }
+}
+
+function getExplorerEntries(dir) {
+  const d = normPath(dir);
+  const prefix = d ? (d + '/') : '';
+  const folderSet = new Set();
+  for (const fPath of compFolders) {
+    const nf = normPath(fPath);
+    if (!nf) continue;
+    if (d === '') {
+      folderSet.add(nf.split('/')[0]);
+    } else if (nf.startsWith(prefix)) {
+      const rest = nf.slice(prefix.length);
+      if (rest) folderSet.add(d + '/' + rest.split('/')[0]);
+    }
+  }
+  const filesHere = [];
+  for (let i = 0; i < compFiles.length; i++) {
+    const p = normPath(compFiles[i].path);
+    if (d === '') {
+      if (!p.includes('/')) filesHere.push({ idx: i, name: p, file: compFiles[i] });
+      else folderSet.add(p.split('/')[0]);
+    } else if (p.startsWith(prefix)) {
+      const rest = p.slice(prefix.length);
+      if (!rest.includes('/')) filesHere.push({ idx: i, name: rest, file: compFiles[i] });
+      else folderSet.add(d + '/' + rest.split('/')[0]);
+    }
+  }
+  const foldersHere = Array.from(folderSet).sort((a, b) => a.localeCompare(b, 'ja')).map(fp => {
+    const subPrefix = fp + '/';
+    let count = 0;
+    for (const f of compFiles) {
+      if (normPath(f.path).startsWith(subPrefix)) count++;
+    }
+    return { path: fp, name: fp.split('/').pop(), count };
+  });
+  filesHere.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  return { folders: foldersHere, files: filesHere };
+}
+
+function moveFileToDir(fileIdx, targetDir) {
+  const f = compFiles[fileIdx];
+  if (!f) return false;
+  const baseName = normPath(f.path).split('/').pop();
+  const td = normPath(targetDir);
+  const newPath = td ? (td + '/' + baseName) : baseName;
+  if (newPath === normPath(f.path)) return false;
+  const dupIdx = compFiles.findIndex((x, idx) => idx !== fileIdx && normPath(x.path) === newPath);
+  f.path = newPath;
+  if (dupIdx >= 0) compFiles.splice(dupIdx, 1);
+  registerAncestorFolders(newPath);
+  return true;
+}
+
+function moveFolderToDir(srcFolder, targetDir) {
+  const sf = normPath(srcFolder);
+  const td = normPath(targetDir);
+  if (!sf) return 'noop';
+  if (td === sf || td.startsWith(sf + '/')) return 'invalid';
+  const baseName = sf.split('/').pop();
+  const newFolder = td ? (td + '/' + baseName) : baseName;
+  if (newFolder === sf) return 'noop';
+
+  const nextFolders = new Set();
+  for (const fp of compFolders) {
+    const nfp = normPath(fp);
+    if (nfp === sf) nextFolders.add(newFolder);
+    else if (nfp.startsWith(sf + '/')) nextFolders.add(newFolder + nfp.slice(sf.length));
+    else nextFolders.add(nfp);
+  }
+  nextFolders.add(newFolder);
+  compFolders = nextFolders;
+
+  const movedTargets = new Set();
+  for (const f of compFiles) {
+    const np = normPath(f.path);
+    if (np.startsWith(sf + '/')) {
+      f.path = newFolder + np.slice(sf.length);
+      movedTargets.add(f.path);
+    }
+  }
+  // Deduplicate any overwritten destination paths
+  const seen = new Set();
+  for (let i = compFiles.length - 1; i >= 0; i--) {
+    const np = normPath(compFiles[i].path);
+    if (seen.has(np)) compFiles.splice(i, 1);
+    else seen.add(np);
+  }
+  if (currentDir === sf || currentDir.startsWith(sf + '/')) {
+    currentDir = newFolder + currentDir.slice(sf.length);
+  }
+  registerAncestorFolders(newFolder + '/_');
+  return 'moved';
+}
+
+function deleteFolder(folderPath) {
+  const fp = normPath(folderPath);
+  const prefix = fp + '/';
+  for (const k of Array.from(compFolders)) {
+    const nk = normPath(k);
+    if (nk === fp || nk.startsWith(prefix)) compFolders.delete(k);
+  }
+  compFiles = compFiles.filter(f => !normPath(f.path).startsWith(prefix));
+  if (currentDir === fp || currentDir.startsWith(prefix)) {
+    currentDir = getParentDir(fp);
+  }
+}
+
+function renderCompFiles() {
+  const list = $('compFileList');
+  let total = 0;
+  for (const f of compFiles) total += f.data.length;
+  const dirCount = compFolders.size;
+  $('compSummary').textContent = dirCount > 0
+    ? `${compFiles.length} files / ${dirCount} folders / ${fmtBytes(total)}`
+    : `${compFiles.length} files / ${fmtBytes(total)}`;
+  $('btnCompress').disabled = compFiles.length === 0;
+
+  // Parent ↑ button state & drop target
+  const upBtn = $('expParentBtn');
+  const pDir = getParentDir(currentDir);
+  if (currentDir === '') {
+    upBtn.disabled = true;
+    upBtn.removeAttribute('data-drop-dir');
+  } else {
+    upBtn.disabled = false;
+    upBtn.setAttribute('data-drop-dir', pDir);
+  }
+
+  // Breadcrumb bar (each crumb is clickable AND droppable)
+  const parts = currentDir ? currentDir.split('/') : [];
+  let crumbsHtml = `<span class="exp-crumb" data-nav-dir="" data-drop-dir="">/</span>`;
+  let acc = '';
+  for (const seg of parts) {
+    acc = acc ? (acc + '/' + seg) : seg;
+    crumbsHtml += `<span class="exp-crumb-sep">/</span><span class="exp-crumb" data-nav-dir="${escapeHtml(acc)}" data-drop-dir="${escapeHtml(acc)}">${escapeHtml(seg)}</span>`;
+  }
+  $('expBreadcrumb').innerHTML = crumbsHtml;
+
+  const { folders, files } = getExplorerEntries(currentDir);
+  const rows = [];
+
+  if (currentDir !== '') {
+    rows.push(`<div class="file-item exp-parent-row" data-nav-dir="${escapeHtml(pDir)}" data-drop-dir="${escapeHtml(pDir)}">
+      <span class="file-path"><i class="exp-icon">↑</i>.. (親フォルダへ / ドロップで上へ移動)</span>
+    </div>`);
+  }
+
+  for (const fld of folders) {
+    rows.push(`<div class="file-item exp-folder exp-draggable" data-drag-type="folder" data-drag-val="${escapeHtml(fld.path)}" data-nav-dir="${escapeHtml(fld.path)}" data-drop-dir="${escapeHtml(fld.path)}">
+      <span class="file-path"><i class="exp-icon">📁</i>${escapeHtml(fld.name)}/</span>
+      <span class="file-meta">
+        <span class="tag">${fld.count} files</span>
+        <button class="btn btn-sm" data-rm-dir="${escapeHtml(fld.path)}" style="padding:2px 7px;" title="フォルダを削除">×</button>
+      </span>
+    </div>`);
+  }
+
+  for (const item of files) {
+    const f = item.file;
+    const info = LocalQuark.detectFileType(f.path, f.data);
+    const tagCls = info.kind === 'code' ? 'tag-code' : info.kind === 'text' ? 'tag-text' : info.kind === 'compressed' ? 'tag-comp' : 'tag-bin';
+    rows.push(`<div class="file-item exp-draggable" data-drag-type="file" data-drag-val="${item.idx}">
+      <span class="file-path"><i class="exp-icon">📄</i>${escapeHtml(item.name)}</span>
+      <span class="file-meta">
+        <span class="tag ${tagCls}">${info.kind.toUpperCase()}</span>
+        <span>${fmtBytes(f.data.length)}</span>
+        <button class="btn btn-sm" data-rm="${item.idx}" style="padding:2px 7px;" title="ファイルを削除">×</button>
+      </span>
+    </div>`);
+  }
+
+  if (rows.length === 0) {
+    list.innerHTML = `<div class="exp-empty">このフォルダは空です。「+ ファイルを追加」「+ 新規フォルダ」またはドロップで追加できます</div>`;
+  } else {
+    list.innerHTML = rows.join('');
+  }
+}
+
+$('expParentBtn').addEventListener('click', () => {
+  if (currentDir !== '') {
+    currentDir = getParentDir(currentDir);
+    renderCompFiles();
+  }
+});
+
+$('expBreadcrumb').addEventListener('click', (e) => {
+  const crumb = e.target.closest('[data-nav-dir]');
+  if (!crumb) return;
+  currentDir = crumb.dataset.navDir || '';
   renderCompFiles();
 });
 
+$('compFileList').addEventListener('click', (e) => {
+  if (Date.now() < suppressExpClickUntil) return;
+  const rmFile = e.target.closest('[data-rm]');
+  if (rmFile) {
+    compFiles.splice(Number(rmFile.dataset.rm), 1);
+    renderCompFiles();
+    return;
+  }
+  const rmDir = e.target.closest('[data-rm-dir]');
+  if (rmDir) {
+    deleteFolder(rmDir.dataset.rmDir);
+    renderCompFiles();
+    return;
+  }
+  const nav = e.target.closest('[data-nav-dir]');
+  if (nav) {
+    currentDir = nav.dataset.navDir || '';
+    renderCompFiles();
+  }
+});
+
+// Unified Mouse Drag & Touch Long-Press Drag for Explorer
+(function setupExplorerDragDrop() {
+  let drag = null;
+  let ghostEl = null;
+  let hoveredDropEl = null;
+
+  const preventTouchScroll = (e) => {
+    if (drag && drag.active) e.preventDefault();
+  };
+
+  const clearDropHover = () => {
+    if (hoveredDropEl) {
+      hoveredDropEl.classList.remove('drop-hover', 'drop-bad');
+      hoveredDropEl = null;
+    }
+  };
+
+  const activateDrag = (x, y) => {
+    if (!drag || drag.active) return;
+    drag.active = true;
+    drag.sourceEl.classList.add('is-dragging');
+    ghostEl = document.createElement('div');
+    ghostEl.className = 'drag-ghost';
+    ghostEl.textContent = (drag.type === 'folder' ? '📁 ' : '📄 ') + drag.label;
+    ghostEl.style.left = x + 'px';
+    ghostEl.style.top = y + 'px';
+    document.body.appendChild(ghostEl);
+    if (drag.pointerType !== 'mouse' && navigator.vibrate) {
+      try { navigator.vibrate(20); } catch (_) {}
+    }
+    window.addEventListener('touchmove', preventTouchScroll, { passive: false });
+  };
+
+  const updateDropTarget = (x, y) => {
+    if (ghostEl) {
+      ghostEl.style.left = x + 'px';
+      ghostEl.style.top = y + 'px';
+    }
+    const el = document.elementFromPoint(x, y);
+    const dropEl = el ? el.closest('[data-drop-dir]') : null;
+    if (dropEl !== hoveredDropEl) {
+      clearDropHover();
+      if (dropEl && dropEl !== drag.sourceEl) {
+        const td = normPath(dropEl.getAttribute('data-drop-dir') || '');
+        const invalid = drag.type === 'folder' && (td === drag.val || td.startsWith(drag.val + '/'));
+        dropEl.classList.add(invalid ? 'drop-bad' : 'drop-hover');
+        hoveredDropEl = dropEl;
+      }
+    }
+  };
+
+  const endDrag = (commit) => {
+    if (!drag) return;
+    if (drag.timer) { clearTimeout(drag.timer); drag.timer = null; }
+    window.removeEventListener('touchmove', preventTouchScroll);
+    const wasActive = drag.active;
+    const dropEl = hoveredDropEl;
+    clearDropHover();
+    if (ghostEl) { ghostEl.remove(); ghostEl = null; }
+    if (drag.sourceEl) drag.sourceEl.classList.remove('is-dragging');
+
+    if (wasActive) {
+      suppressExpClickUntil = Date.now() + 260;
+      if (commit && dropEl) {
+        const targetDir = dropEl.getAttribute('data-drop-dir') || '';
+        let moved = false;
+        if (drag.type === 'file') {
+          moved = moveFileToDir(Number(drag.val), targetDir);
+        } else if (drag.type === 'folder') {
+          moved = moveFolderToDir(drag.val, targetDir) === 'moved';
+        }
+        if (moved) {
+          renderCompFiles();
+          flashEl($('compExplorer'), 'flash-ok');
+        }
+      }
+    }
+    drag = null;
+  };
+
+  $('compFileList').addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('button')) return;
+    const row = e.target.closest('.exp-draggable');
+    if (!row) return;
+    const type = row.dataset.dragType;
+    const val = row.dataset.dragVal;
+    const label = type === 'folder'
+      ? (normPath(val).split('/').pop() + '/')
+      : (compFiles[Number(val)] ? normPath(compFiles[Number(val)].path).split('/').pop() : '');
+    drag = {
+      type, val, label,
+      sourceEl: row,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+      timer: null
+    };
+    if (e.pointerType !== 'mouse') {
+      drag.timer = setTimeout(() => {
+        if (drag) activateDrag(drag.startX, drag.startY);
+      }, 280);
+    }
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const dist = Math.hypot(dx, dy);
+    if (!drag.active) {
+      if (drag.pointerType === 'mouse') {
+        if (dist > 6) {
+          activateDrag(e.clientX, e.clientY);
+          updateDropTarget(e.clientX, e.clientY);
+        }
+      } else {
+        // Cancel long-press if user starts scrolling before hold completes
+        if (dist > 10) {
+          endDrag(false);
+        }
+      }
+    } else {
+      e.preventDefault();
+      updateDropTarget(e.clientX, e.clientY);
+    }
+  });
+
+  window.addEventListener('pointerup', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    endDrag(true);
+  });
+  window.addEventListener('pointercancel', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    endDrag(false);
+  });
+})();
+
 async function addFileList(fileList) {
   let added = 0;
+  const prefix = currentDir ? (currentDir + '/') : '';
   for (const f of fileList) {
     const buf = new Uint8Array(await f.arrayBuffer());
-    const path = f.webkitRelativePath || f.name;
-    // Deduplicate path by replacing
-    const existing = compFiles.findIndex(x => x.path === path);
+    const rel = normPath(f.webkitRelativePath || f.name);
+    const path = prefix + rel;
+    const existing = compFiles.findIndex(x => normPath(x.path) === path);
     const entry = { path, data: buf, mtime: f.lastModified || Date.now() };
     if (existing >= 0) compFiles[existing] = entry;
     else compFiles.push(entry);
+    registerAncestorFolders(path);
     added++;
   }
   if (added > 0) {
@@ -3541,6 +3989,8 @@ async function traverseEntry(entry, prefix = '') {
       }, () => resolve([]));
     });
   } else if (entry.isDirectory) {
+    const dirPath = normPath(prefix + entry.name);
+    if (dirPath) compFolders.add(dirPath);
     const reader = entry.createReader();
     const entries = [];
     await new Promise((resolve) => {
@@ -3568,19 +4018,22 @@ compDz.addEventListener('dragleave', () => compDz.classList.remove('dragover'));
 compDz.addEventListener('drop', async (e) => {
   e.preventDefault();
   compDz.classList.remove('dragover');
+  const basePrefix = currentDir ? (currentDir + '/') : '';
   const items = e.dataTransfer.items;
   if (items && items.length && items[0].webkitGetAsEntry) {
     let gathered = [];
     for (const item of items) {
       const entry = item.webkitGetAsEntry();
-      if (entry) gathered = gathered.concat(await traverseEntry(entry, ''));
+      if (entry) gathered = gathered.concat(await traverseEntry(entry, basePrefix));
     }
     for (const g of gathered) {
-      const ex = compFiles.findIndex(x => x.path === g.path);
+      g.path = normPath(g.path);
+      const ex = compFiles.findIndex(x => normPath(x.path) === g.path);
       if (ex >= 0) compFiles[ex] = g;
       else compFiles.push(g);
+      registerAncestorFolders(g.path);
     }
-    if (gathered.length) {
+    if (gathered.length || compFolders.size > 0) {
       renderCompFiles();
       flashEl(compDz, 'flash-ok');
     }
@@ -3590,25 +4043,43 @@ compDz.addEventListener('drop', async (e) => {
 });
 
 $('btnAddFiles').addEventListener('click', () => $('inputFiles').click());
-$('btnAddFolder').addEventListener('click', () => $('inputFolder').click());
 $('inputFiles').addEventListener('change', async (e) => { await addFileList(e.target.files); e.target.value = ''; });
-$('inputFolder').addEventListener('change', async (e) => { await addFileList(e.target.files); e.target.value = ''; });
-$('btnLoadSample').addEventListener('click', () => {
-  const samples = generateSampleFiles();
-  for (const s of samples) {
-    const ex = compFiles.findIndex(x => x.path === s.path);
-    if (ex >= 0) compFiles[ex] = s;
-    else compFiles.push(s);
-  }
-  $('archiveName').value = 'demo_project.qrk';
+
+const openNewFolderRow = () => {
+  $('expNewDirRow').classList.remove('hidden');
+  $('expNewDirInput').value = '';
+  $('expNewDirInput').focus();
+};
+const closeNewFolderRow = () => {
+  $('expNewDirRow').classList.add('hidden');
+  $('expNewDirInput').value = '';
+};
+const confirmNewFolder = () => {
+  const raw = $('expNewDirInput').value.trim().replace(/[\\:*?"<>|]/g, '').replace(/^\/+|\/+$/g, '');
+  if (!raw || raw === '.' || raw === '..') return;
+  const full = currentDir ? (currentDir + '/' + raw) : raw;
+  compFolders.add(normPath(full));
+  registerAncestorFolders(full + '/_');
+  closeNewFolderRow();
   renderCompFiles();
-  flashEl($('btnLoadSample'), 'flash-ok', '追加しました');
+  flashEl($('compExplorer'), 'flash-ok');
+};
+$('btnNewFolder').addEventListener('click', openNewFolderRow);
+$('btnCreateFolderOk').addEventListener('click', confirmNewFolder);
+$('btnCreateFolderCancel').addEventListener('click', closeNewFolderRow);
+$('expNewDirInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); confirmNewFolder(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeNewFolderRow(); }
 });
+
 $('btnClearFiles').addEventListener('click', () => {
   compFiles = [];
+  compFolders.clear();
+  currentDir = '';
   lastCompressed = null;
   $('archiveName').value = 'archive.qrk';
   $('compResultCard').classList.add('hidden');
+  closeNewFolderRow();
   renderCompFiles();
 });
 
@@ -3675,6 +4146,12 @@ $('btnCompress').addEventListener('click', async () => {
     for (const [k, v] of Object.entries(res.stats.filterUsage)) if (k !== 'NONE') chips.push(`PRE:${k}×${v}`);
     $('resAlgoChips').innerHTML = chips.map(c => `<span class="chip">${escapeHtml(c)}</span>`).join('');
     $('compResultCard').classList.remove('hidden');
+    $('compProgBar').style.width = '100%';
+    $('compProgPct').textContent = '100%';
+    $('compProgText').textContent = res.verifyMs !== null
+      ? '圧縮・完全可逆チェック完了 (自動ダウンロードしました)'
+      : '圧縮完了 (自動ダウンロードしました)';
+    downloadBlob(lastCompressed.archive, lastCompressed.name);
   } catch (err) {
     if (err.message !== 'CANCELLED') {
       $('compProgText').textContent = 'エラー: ' + err.message;
@@ -3792,6 +4269,19 @@ $('btnDecompress').addEventListener('click', async () => {
     $('btnSaveAllZip').classList.remove('hidden');
     if (typeof window.showDirectoryPicker === 'function') {
       $('btnSaveToDir').classList.remove('hidden');
+    }
+    $('extProgBar').style.width = '100%';
+    $('extProgPct').textContent = '100%';
+    if (extractedFiles.length === 1) {
+      $('extProgText').textContent = '展開完了 (自動ダウンロードしました)';
+      downloadBlob(extractedFiles[0].data, extractedFiles[0].path.split('/').pop());
+    } else if (extractedFiles.length > 1) {
+      $('extProgText').textContent = '展開完了 (ZIP一括ダウンロードしました)';
+      const zipU8 = LocalQuark.buildStoreZip(extractedFiles);
+      const outName = (currentQrk.name.replace(/\.qrk$/i, '') || 'extracted') + '.zip';
+      downloadBlob(zipU8, outName, 'application/zip');
+    } else {
+      $('extProgText').textContent = '展開完了';
     }
   } catch (err) {
     $('extStatus').textContent = err.message === 'CANCELLED' ? 'キャンセル' : ('エラー: ' + err.message);
@@ -4140,6 +4630,7 @@ $('dlGrid').addEventListener('click', (e) => {
   flashEl(btn, 'flash-ok', 'ダウンロード開始');
 });
 
+renderCompFiles();
 renderDownloads();
 </script>
 </body>
