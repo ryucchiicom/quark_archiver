@@ -1170,38 +1170,110 @@ function createQuarkEngine() {
     return out;
   }
 
+  function varintSize(n) {
+    let v = Math.floor(Math.max(0, n));
+    let sz = 1;
+    while (v >= 0x80) { v = Math.floor(v / 128); sz++; }
+    return sz;
+  }
+
+  function measureLzssSize(buf) {
+    const n = buf.length;
+    if (n === 0) return 0;
+    const SLICE = 262144;
+    let total = 0;
+    for (let pos = 0; pos < n; pos += SLICE) {
+      const sub = (pos === 0 && n <= SLICE) ? buf : buf.subarray(pos, Math.min(n, pos + SLICE));
+      const c = lzssRansEncode(sub);
+      total += c ? c.length : sub.length;
+    }
+    return total;
+  }
+
+  function measureWtxOnLevel(raw, wtx, level) {
+    // Parse WTX header size so we compare body compressibility + actual dictionary overhead
+    const r = new ByteReader(wtx);
+    r.readU8(); // esc
+    const num1 = r.readU8();
+    r.pos += num1;
+    const num2 = r.readU8();
+    const totalTok = num1 + num2;
+    for (let t = 0; t < totalTok; t++) {
+      const tl = r.readU8();
+      r.pos += tl;
+    }
+    const hdrLen = r.pos;
+    const bodyLen = wtx.length - hdrLen;
+    if (bodyLen <= 0) return false;
+
+    const maxSample = level === 5 ? 16384 : (level === 4 ? 32768 : 65536);
+    const rawSliceLen = Math.min(raw.length, maxSample);
+    const rawStart = raw.length > rawSliceLen ? ((raw.length - rawSliceLen) >>> 1) : 0;
+    const rawSlice = raw.subarray(rawStart, rawStart + rawSliceLen);
+
+    const wtxSliceLen = Math.min(bodyLen, maxSample);
+    const wtxStart = hdrLen + (bodyLen > wtxSliceLen ? ((bodyLen - wtxSliceLen) >>> 1) : 0);
+    const wtxSlice = wtx.subarray(wtxStart, wtxStart + wtxSliceLen);
+
+    const evalBest = (slice) => {
+      let best = slice.length;
+      const cLz = lzssRansEncode(slice);
+      if (cLz && cLz.length < best) best = cLz.length;
+      const cBwt = bwtMtfAriEncode(slice);
+      if (cBwt && cBwt.length < best) best = cBwt.length;
+      const cOpt = optLzEncode(slice);
+      if (cOpt && cOpt.length < best) best = cOpt.length;
+      if (level >= 4) {
+        const cPpm = ppm5Encode(slice);
+        if (cPpm && cPpm.length < best) best = cPpm.length;
+      }
+      if (level >= 5) {
+        const cCm = cmMaxEncode(slice);
+        if (cCm && cCm.length < best) best = cCm.length;
+      }
+      return best;
+    };
+
+    const rawEst = evalBest(rawSlice) * (raw.length / rawSliceLen);
+    const wtxHdrComp = (lzssRansEncode(wtx.subarray(0, hdrLen)) || wtx.subarray(0, hdrLen)).length;
+    const wtxEst = wtxHdrComp + evalBest(wtxSlice) * (bodyLen / wtxSliceLen);
+    return wtxEst < rawEst * 0.992;
+  }
+
   function choosePrefilter(data, info, level) {
     info = info || detectFileType('', data);
-    if (data.length < 128 || info.kind === 'compressed') return { filterId: 0, data };
+    if (data.length < 128 || info.kind === 'compressed') return { filterId: 0, data, estCost: data.length };
     const baseH = info.entropy;
-    let bestId = 0, bestData = data, bestScore = baseH * data.length;
+    let bestId = 0, bestData = data;
+    let bestCost = measureLzssSize(data);
 
-    // Try WTX on text/code for High+ levels
+    // Try WTX on text/code for High+ levels — verify by actual post-compression size
     if (level >= 3 && (info.kind === 'code' || info.kind === 'text')) {
       const wtx = wtxEncode(data);
       if (wtx) {
-        const wh = computeEntropy(wtx);
-        const wScore = wh * wtx.length;
-        if (wScore < bestScore * 0.96) {
-          bestId = 4; bestData = wtx; bestScore = wScore;
+        const wCost = measureLzssSize(wtx);
+        if (wCost < bestCost * 0.995 && measureWtxOnLevel(data, wtx, level)) {
+          bestId = 4; bestData = wtx; bestCost = wCost;
         }
       }
     }
 
-    // Try Delta-1/2/3/4 on binary data (or any data if WTX didn't win)
+    // Try Delta-1/2/3/4 on binary data (or any data if WTX didn't win) — verify by actual post-compression size
     if (bestId === 0 && (info.kind === 'binary' || level >= 3)) {
       const strides = level >= 3 ? [[1, 1], [2, 2], [5, 3], [3, 4]] : [[1, 1], [3, 4]];
       for (const [fid, stride] of strides) {
         if (data.length < stride * 16) continue;
         const d = deltaEncode(data, stride);
         const dh = computeEntropy(d);
-        const score = dh * d.length;
-        if (score < bestScore * 0.92) {
-          bestId = fid; bestData = d; bestScore = score;
+        if (dh < baseH * 0.97) {
+          const dCost = measureLzssSize(d);
+          if (dCost < bestCost * 0.992) {
+            bestId = fid; bestData = d; bestCost = dCost;
+          }
         }
       }
     }
-    return { filterId: bestId, data: bestData };
+    return { filterId: bestId, data: bestData, estCost: bestCost };
   }
 
   // ---------- Inter-File Delta Compression (XDELTA, FilterID = 6) ----------
@@ -1378,10 +1450,10 @@ function createQuarkEngine() {
 
   // ---------- Long-Range Matcher (LRM: Multi-MB Solid Stream Deduplication) ----------
   const LRM_CFGS = {
-    2: { winSize: 4 * 1024 * 1024,  hashBits: 17, minMatch: 48, minDist: 8192, ways: 1 },
-    3: { winSize: 8 * 1024 * 1024,  hashBits: 18, minMatch: 32, minDist: 4096, ways: 1 },
-    4: { winSize: 16 * 1024 * 1024, hashBits: 19, minMatch: 24, minDist: 2048, ways: 2 },
-    5: { winSize: 32 * 1024 * 1024, hashBits: 19, minMatch: 20, minDist: 1024, ways: 2 }
+    2: { winSize: 4 * 1024 * 1024,  hashBits: 17, minMatch: 48, minDist: 49152, ways: 1 },
+    3: { winSize: 8 * 1024 * 1024,  hashBits: 18, minMatch: 32, minDist: 32768, ways: 1 },
+    4: { winSize: 16 * 1024 * 1024, hashBits: 19, minMatch: 24, minDist: 16384, ways: 2 },
+    5: { winSize: 32 * 1024 * 1024, hashBits: 19, minMatch: 20, minDist: 4096,  ways: 2 }
   };
 
   function lrmEncode(src, level) {
@@ -1485,7 +1557,7 @@ function createQuarkEngine() {
     out.pushVarInt(cmdBytes.length);
     out.pushBytes(cmdBytes);
     out.pushBytes(litBytes);
-    return (out.len < n - 64 && out.len < Math.floor(n * 0.97)) ? out.toUint8Array() : null;
+    return (out.len < n - 32) ? out.toUint8Array() : null;
   }
 
   function lrmDecode(src, expectedLen) {
@@ -3260,35 +3332,55 @@ function createQuarkEngine() {
       return { algoId: 0, payload: raw };
     }
     // High-entropy quick bypass (avoid wasting time on already compressed chunks)
-    if (raw.length >= 1024 && computeEntropy(raw) > 7.93) {
+    const entLimit = level >= 5 ? 7.98 : 7.93;
+    if (raw.length >= 1024 && computeEntropy(raw) > entLimit) {
       return { algoId: 0, payload: raw };
     }
+
+    let bestAlgo = 0, bestPayload = raw;
+    const tryCand = (id, buf) => {
+      if (buf && buf.length < bestPayload.length) { bestAlgo = id; bestPayload = buf; }
+    };
+
     if (level === 1) {
-      const c = fastLzEncode(raw);
-      return c ? { algoId: 1, payload: c } : { algoId: 0, payload: raw };
+      tryCand(1, fastLzEncode(raw));
+      return { algoId: bestAlgo, payload: bestPayload };
     }
     if (level === 2) {
-      const c = lzssRansEncode(raw);
-      return c ? { algoId: 2, payload: c } : { algoId: 0, payload: raw };
+      tryCand(1, fastLzEncode(raw));
+      tryCand(2, lzssRansEncode(raw));
+      return { algoId: bestAlgo, payload: bestPayload };
     }
     if (level === 3) {
-      // Competition: BWT_MTF_ARI vs OPT_LZ_ARI — pick smaller!
-      const cBwt = bwtMtfAriEncode(raw);
-      if (onProgress) onProgress(0.5);
-      const cLz = optLzEncode(raw);
+      tryCand(1, fastLzEncode(raw));
+      tryCand(2, lzssRansEncode(raw));
+      if (onProgress) onProgress(0.08);
+      tryCand(3, bwtMtfAriEncode(raw));
+      if (onProgress) onProgress(0.55);
+      tryCand(4, optLzEncode(raw));
       if (onProgress) onProgress(1.0);
-      let bestAlgo = 0, bestPayload = raw;
-      if (cBwt && cBwt.length < bestPayload.length) { bestAlgo = 3; bestPayload = cBwt; }
-      if (cLz && cLz.length < bestPayload.length) { bestAlgo = 4; bestPayload = cLz; }
       return { algoId: bestAlgo, payload: bestPayload };
     }
     if (level === 4) {
-      const cPpm = ppm5Encode(raw, onProgress);
-      return cPpm ? { algoId: 5, payload: cPpm } : { algoId: 0, payload: raw };
+      tryCand(1, fastLzEncode(raw));
+      tryCand(2, lzssRansEncode(raw));
+      tryCand(3, bwtMtfAriEncode(raw));
+      if (onProgress) onProgress(0.12);
+      tryCand(4, optLzEncode(raw));
+      if (onProgress) onProgress(0.25);
+      tryCand(5, ppm5Encode(raw, (p) => { if (onProgress) onProgress(0.25 + p * 0.75); }));
+      return { algoId: bestAlgo, payload: bestPayload };
     }
     if (level === 5) {
-      const cCm = cmMaxEncode(raw, onProgress);
-      return cCm ? { algoId: 6, payload: cCm } : { algoId: 0, payload: raw };
+      tryCand(1, fastLzEncode(raw));
+      tryCand(2, lzssRansEncode(raw));
+      tryCand(3, bwtMtfAriEncode(raw));
+      tryCand(4, optLzEncode(raw));
+      if (onProgress) onProgress(0.10);
+      tryCand(5, ppm5Encode(raw, (p) => { if (onProgress) onProgress(0.10 + p * 0.20); }));
+      if (onProgress) onProgress(0.30);
+      tryCand(6, cmMaxEncode(raw, (p) => { if (onProgress) onProgress(0.30 + p * 0.70); }));
+      return { algoId: bestAlgo, payload: bestPayload };
     }
     return { algoId: 0, payload: raw };
   }
@@ -3354,10 +3446,16 @@ function createQuarkEngine() {
             if (xd && (!bestXd || xd.length < bestXd.length)) bestXd = xd;
           }
           if (bestXd) {
-            const pfScore = computeEntropy(pf.data) * pf.data.length;
-            const xdScore = computeEntropy(bestXd) * bestXd.length;
-            if (xdScore < pfScore * 0.96 || bestXd.length < pf.data.length * 0.85) {
-              pf = { filterId: 6, data: bestXd };
+            // Check actual compressed size of XDELTA vs current prefilter candidate
+            const pfCost = pf.estCost !== undefined ? pf.estCost : measureLzssSize(pf.data);
+            const xdCost = measureLzssSize(bestXd);
+            // Measure stream distance from base file; if already within local 48KB window, require stronger gain
+            const baseIdx = new ByteReader(bestXd).readVarInt();
+            let distSinceBase = 0;
+            for (let m = baseIdx; m < processed.length; m++) distSinceBase += processed[m].filteredSize;
+            const ratioReq = distSinceBase < 49152 ? 0.85 : 0.99;
+            if (xdCost < pfCost * ratioReq) {
+              pf = { filterId: 6, data: bestXd, estCost: xdCost };
             }
           }
         }
@@ -3397,13 +3495,48 @@ function createQuarkEngine() {
       }
     }
 
-    // Concatenate filtered stream into solid buffer (+ optional LRM pre-pass)
-    const chunkSizes = [4 * 1024 * 1024, 1024 * 1024, 512 * 1024, 256 * 1024, 512 * 1024, 512 * 1024];
+    // Chunk helper: compresses a chunk array and returns exact byte cost for strict best-size selection
+    const chunkSizes = [4 * 1024 * 1024, 1024 * 1024, 512 * 1024, 512 * 1024, 512 * 1024, 512 * 1024];
     const maxChunk = chunkSizes[level];
-    const chunksRaw = [];
+
+    const splitIntoChunks = (buf) => {
+      const list = [];
+      if (buf.length === 0) list.push(new Uint8Array(0));
+      else {
+        for (let pos = 0; pos < buf.length; pos += maxChunk) {
+          list.push(buf.subarray(pos, Math.min(buf.length, pos + maxChunk)));
+        }
+      }
+      return list;
+    };
+
+    const encodeChunkList = (rawList, totalLen, progStart, progSpan, tagLabel) => {
+      const encoded = [];
+      const usage = {};
+      let bytes = 0;
+      let done = 0;
+      const denom = Math.max(1, totalLen);
+      for (let ci = 0; ci < rawList.length; ci++) {
+        const chunk = rawList[ci];
+        const baseProg = progStart + progSpan * (done / denom);
+        const spanProg = progSpan * (chunk.length / denom);
+        const phaseTxt = `Lv.${level} ${LEVEL_NAMES[level]} ${tagLabel}圧縮中 (チャンク ${ci + 1}/${rawList.length})`;
+        if (onProgress) onProgress({ phase: phaseTxt, progress: baseProg });
+        const res = compressChunk(chunk, level, (subP) => {
+          if (onProgress) onProgress({ phase: phaseTxt, progress: baseProg + spanProg * subP });
+        });
+        usage[ALGO_NAMES[res.algoId]] = (usage[ALGO_NAMES[res.algoId]] || 0) + 1;
+        encoded.push({ rawLen: chunk.length, algoId: res.algoId, payload: res.payload });
+        bytes += varintSize(chunk.length) + varintSize(res.payload.length) + 1 + res.payload.length;
+        done += chunk.length;
+      }
+      return { encoded, totalBytes: bytes, usage };
+    };
+
     let hasLrm = false;
     let lrmSavedBytes = 0;
     let streamTotalLen = totalFilteredLen;
+    let bestEncoded = null;
 
     if (useSolid) {
       const solidBuf = new Uint8Array(totalFilteredLen);
@@ -3412,38 +3545,59 @@ function createQuarkEngine() {
         solidBuf.set(f.filteredData, off);
         off += f.filteredSize;
       }
-      let streamToChunk = solidBuf;
+
+      let lrmCand = null;
       if (level >= 2 && totalFilteredLen >= 32768) {
         if (onProgress) onProgress({ phase: '長距離マッチング (LRM) 解析中...', progress: 0.04 });
-        const lrmData = lrmEncode(solidBuf, level);
-        if (lrmData) {
-          hasLrm = true;
-          lrmSavedBytes = totalFilteredLen - lrmData.length;
-          streamToChunk = lrmData;
-          streamTotalLen = lrmData.length;
-        }
-      }
-      if (streamTotalLen === 0) {
-        chunksRaw.push(new Uint8Array(0));
-      } else {
-        for (let pos = 0; pos < streamTotalLen; pos += maxChunk) {
-          chunksRaw.push(streamToChunk.subarray(pos, Math.min(streamTotalLen, pos + maxChunk)));
-        }
-      }
-    } else {
-      for (const f of processed) {
-        if (f.filteredSize === 0) {
-          chunksRaw.push(new Uint8Array(0));
-        } else {
-          for (let pos = 0; pos < f.filteredSize; pos += maxChunk) {
-            chunksRaw.push(f.filteredData.subarray(pos, Math.min(f.filteredSize, pos + maxChunk)));
+        const rawLrm = lrmEncode(solidBuf, level);
+        if (rawLrm) {
+          // On Lv.4, quick-screen with LZSS so clearly losing LRM doesn't waste PPM-5 time; Lv.2/3/5 always compete directly
+          if (level === 4) {
+            const lzRaw = measureLzssSize(solidBuf);
+            const lzLrm = measureLzssSize(rawLrm);
+            if (lzLrm < lzRaw * 1.03) lrmCand = rawLrm;
+          } else {
+            lrmCand = rawLrm;
           }
         }
       }
+
+      if (lrmCand) {
+        // Strict real post-compression competition: LRM OFF vs LRM ON — pick strictly smaller archive!
+        const noLrmRes = encodeChunkList(splitIntoChunks(solidBuf), solidBuf.length, 0.05, 0.46, '[通常] ');
+        const lrmRes = encodeChunkList(splitIntoChunks(lrmCand), lrmCand.length, 0.51, 0.46, '[LRM] ');
+        const noLrmArchiveCost = varintSize(noLrmRes.encoded.length) + noLrmRes.totalBytes;
+        const lrmArchiveCost = varintSize(lrmCand.length) + varintSize(lrmRes.encoded.length) + lrmRes.totalBytes;
+        if (lrmArchiveCost < noLrmArchiveCost) {
+          hasLrm = true;
+          lrmSavedBytes = totalFilteredLen - lrmCand.length;
+          streamTotalLen = lrmCand.length;
+          bestEncoded = lrmRes;
+        } else {
+          bestEncoded = noLrmRes;
+        }
+      } else {
+        bestEncoded = encodeChunkList(splitIntoChunks(solidBuf), solidBuf.length, 0.05, 0.92, '');
+      }
+    } else {
+      const rawList = [];
+      for (const f of processed) {
+        if (f.filteredSize === 0) {
+          rawList.push(new Uint8Array(0));
+        } else {
+          for (let pos = 0; pos < f.filteredSize; pos += maxChunk) {
+            rawList.push(f.filteredData.subarray(pos, Math.min(f.filteredSize, pos + maxChunk)));
+          }
+        }
+      }
+      bestEncoded = encodeChunkList(rawList, totalFilteredLen, 0.05, 0.92, '');
     }
 
-    // Encode header
-    const out = new ByteWriter(Math.max(1024, streamTotalLen >>> 1));
+    const chunksRaw = bestEncoded.encoded;
+    const algoUsage = bestEncoded.usage;
+
+    // Encode header & winning chunk payloads
+    const out = new ByteWriter(Math.max(1024, bestEncoded.totalBytes + metaPayload.length + 64));
     out.pushBytes(MAGIC);
     const flags = (level & 7) | (useSolid ? 8 : 0) | 16 | (hasLrm ? 32 : 0);
     out.push(flags);
@@ -3455,34 +3609,12 @@ function createQuarkEngine() {
     if (hasLrm) out.pushVarInt(streamTotalLen);
     out.pushVarInt(chunksRaw.length);
 
-    const algoUsage = {};
-    let doneBytes = 0;
-    const denomBytes = Math.max(1, streamTotalLen);
-
     for (let ci = 0; ci < chunksRaw.length; ci++) {
-      const chunk = chunksRaw[ci];
-      const baseProg = 0.05 + 0.93 * (doneBytes / denomBytes);
-      const spanProg = 0.93 * (chunk.length / denomBytes);
-      if (onProgress) {
-        onProgress({
-          phase: `Lv.${level} ${LEVEL_NAMES[level]} 圧縮中 (チャンク ${ci + 1}/${chunksRaw.length})`,
-          progress: baseProg
-        });
-      }
-      const res = compressChunk(chunk, level, (subP) => {
-        if (onProgress) {
-          onProgress({
-            phase: `Lv.${level} ${LEVEL_NAMES[level]} 圧縮中 (チャンク ${ci + 1}/${chunksRaw.length})`,
-            progress: baseProg + spanProg * subP
-          });
-        }
-      });
-      algoUsage[ALGO_NAMES[res.algoId]] = (algoUsage[ALGO_NAMES[res.algoId]] || 0) + 1;
-      out.pushVarInt(chunk.length);
-      out.pushVarInt(res.payload.length);
-      out.push(res.algoId);
-      out.pushBytes(res.payload);
-      doneBytes += chunk.length;
+      const ch = chunksRaw[ci];
+      out.pushVarInt(ch.rawLen);
+      out.pushVarInt(ch.payload.length);
+      out.push(ch.algoId);
+      out.pushBytes(ch.payload);
     }
 
     // Footer CRC32
